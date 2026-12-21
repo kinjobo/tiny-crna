@@ -96,19 +96,24 @@ map.on('load', () => {
     layout: { visibility: 'none' }
   }, firstSymbolLayer?.id);
 
+  // 3D stavbe: OSM obrisi, višine in oblika streh iz lidarskih točk (scripts/lidar-buildings.mjs).
+  // Zunaj obdelanega območja ostanejo ploski obrisi iz osnovnega sloja 'building'.
   map.setLayerZoomRange('building', 0, 24);
-  map.setLayoutProperty('building','visibility','none');
+  map.addSource('buildings-lidar', {
+    type: 'geojson',
+    data: '/data/buildings-lidar.geojson',
+    attribution: 'Oblika stavb: lidar <a href="https://gis.arso.gov.si/evode/profile.aspx?id=atlas_voda_Lidar@Arso">ARSO/GURS 2014–15</a>, obrisi © OpenStreetMap'
+  });
   map.addLayer({
     id: 'building-3d',
     type: 'fill-extrusion',
-    source: 'openmaptiles',
-    'source-layer': 'building',
-    minzoom: 14,
+    source: 'buildings-lidar',
+    minzoom: 13,
     paint: {
-      'fill-extrusion-color': ['interpolate',['linear'],['to-number',['get','render_height'],7],3,'#d8cbb7',12,'#b8ab95',30,'#938674'],
-      'fill-extrusion-height': ['to-number',['get','render_height'],7],
-      'fill-extrusion-base': 0,
-      'fill-extrusion-opacity': 0.82,
+      'fill-extrusion-color': ['case', ['==', ['get','k'], 'r'], '#a86a55', ['has','src'], '#cbbfae', '#ddd2c2'],
+      'fill-extrusion-height': ['get','h'],
+      'fill-extrusion-base': ['coalesce', ['get','b'], 0],
+      'fill-extrusion-opacity': 0.92,
       'fill-extrusion-vertical-gradient': true
     }
   });
@@ -343,3 +348,4 @@ searchInput.addEventListener('input', () => {
     searchResults.hidden = true;
   }
 });
+

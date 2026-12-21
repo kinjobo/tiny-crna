@@ -6,10 +6,19 @@
   "scripts": {
     "dev": "vite --host 0.0.0.0",
     "build": "vite build",
-    "preview": "vite preview --host 0.0.0.0"
+    "preview": "vite preview --host 0.0.0.0",
+    "lidar:buildings": "node scripts/lidar-buildings.mjs --download",
+    "city:extract": "node --max-old-space-size=4096 scripts/city/extract.mjs",
+    "city:build": "node --max-old-space-size=4096 scripts/city/build-city.mjs",
+    "city:buses": "node scripts/city/buses.mjs --download"
   },
   "dependencies": {
+    "earcut": "^3.0.2",
     "maplibre-gl": "^5.15.0",
+    "three": "^0.188.0",
     "vite": "^7.3.0"
+  },
+  "devDependencies": {
+    "laz-perf": "^0.0.7"
   }
 }
