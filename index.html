@@ -20,7 +20,7 @@
 
       <form class="search" id="search-form" role="search">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21 21-4.35-4.35m1.35-5.15a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0Z"/></svg>
-        <input id="search-input" autocomplete="off" placeholder="Išči po Črni na Koroškem" aria-label="Išči po zemljevidu" />
+        <input id="search-input" autocomplete="off" placeholder="Išči po Črni na Koroškem (Enter)" aria-label="Išči po zemljevidu" />
       </form>
       <div id="search-results" class="search-results" hidden></div>
 
@@ -53,16 +53,16 @@
       </button>
 
       <footer>
-        <span>© OpenStreetMap &amp; Open-Meteo</span>
-        <button id="layers-button" type="button">Sloji <span>2</span></button>
+        <button id="layers-button" type="button" aria-controls="layers-panel" aria-expanded="false">Sloji <span>4</span></button>
       </footer>
 
       <div id="layers-panel" class="layers-panel" hidden>
         <label><input type="checkbox" id="buildings-toggle" checked /> Stavbe</label>
         <label><input type="checkbox" id="labels-toggle" checked /> Imena</label>
-        <label><input type="checkbox" id="traffic-toggle" checked /> Pretok cest</label>
-        <label><input type="checkbox" id="lidar-toggle" checked /> LiDAR relief / DMV</label>
-        <label><input type="checkbox" id="satellite-toggle" /> Satelitska slika</label>
+        <label><input type="checkbox" id="traffic-toggle" checked /> Pretok cest (ponazoritev)</label>
+        <label><input type="checkbox" id="terrain-toggle" checked /> 3D teren (lidar DMR1)</label>
+        <label><input type="checkbox" id="lidar-relief-toggle" /> Lidar relief 2023–25</label>
+        <label><input type="checkbox" id="satellite-toggle" /> Letalski posnetek (poplave 2023)</label>
       </div>
     </main>
     <script type="module" src="/src/main.js"></script>
