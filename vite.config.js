@@ -1,4 +1,5 @@
 import { defineConfig } from 'vite';
+import { fileURLToPath } from 'node:url';
 
 // GeoHub-SI (geohub.gov.si) ne pošilja CORS glav, zato državne podatke vlečemo prek proxyja.
 // Vsaka pot je omejena na točno eno storitev in na pričakovano obliko zahteve, proxy ni splošen.
@@ -26,5 +27,13 @@ const geohubProxy = {
 
 export default defineConfig({
   server: { proxy: geohubProxy },
-  preview: { proxy: geohubProxy }
+  preview: { proxy: geohubProxy },
+  build: {
+    rollupOptions: {
+      input: {
+        main: fileURLToPath(new URL('./index.html', import.meta.url)),
+        karta: fileURLToPath(new URL('./karta.html', import.meta.url))
+      }
+    }
+  }
 });
