@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="sl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#f4f0e7" />
+    <title>Živa Črna na Koroškem</title>
+  </head>
+  <body>
+    <main id="app">
+      <div id="map" aria-label="Interaktivni zemljevid Črne na Koroškem"></div>
+
+      <aside class="brand" aria-label="Naslov zemljevida">
+        <div class="brand-mark" aria-hidden="true">Č</div>
+        <div>
+          <h1>Živa Črna</h1>
+          <p>Črna na Koroškem <span>·</span> <time id="date"></time></p>
+        </div>
+      </aside>
+
+      <form class="search" id="search-form" role="search">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21 21-4.35-4.35m1.35-5.15a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0Z"/></svg>
+        <input id="search-input" autocomplete="off" placeholder="Išči po Črni na Koroškem" aria-label="Išči po zemljevidu" />
+      </form>
+      <div id="search-results" class="search-results" hidden></div>
+
+      <section class="weather-card" aria-labelledby="weather-title">
+        <header>
+          <div>
+            <p class="eyebrow">Danes</p>
+            <h2 id="weather-title">Črna na Koroškem</h2>
+          </div>
+          <div id="weather-icon" class="weather-icon" aria-hidden="true">☀</div>
+        </header>
+        <div class="weather-now">
+          <strong id="temperature">--°</strong>
+          <div>
+            <span id="condition">Nalagam vreme…</span>
+            <small id="wind">Veter -- km/h</small>
+          </div>
+        </div>
+        <div id="forecast" class="forecast"></div>
+      </section>
+
+      <nav class="controls" aria-label="Kontrole zemljevida">
+        <button id="zoom-in" title="Približaj" aria-label="Približaj">+</button>
+        <button id="zoom-out" title="Oddalji" aria-label="Oddalji">−</button>
+        <button id="compass" title="Vrni sever" aria-label="Vrni sever">↗</button>
+      </nav>
+
+      <button id="locate" class="locate" title="Pokaži mojo lokacijo" aria-label="Pokaži mojo lokacijo">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v3m0 14v3M2 12h3m14 0h3M12 8a4 4 0 1 1 0 8 4 4 0 0 1 0-8Z"/></svg>
+      </button>
+
+      <footer>
+        <span>© OpenStreetMap &amp; Open-Meteo</span>
+        <button id="layers-button" type="button">Sloji <span>2</span></button>
+      </footer>
+
+      <div id="layers-panel" class="layers-panel" hidden>
+        <label><input type="checkbox" id="buildings-toggle" checked /> Stavbe</label>
+        <label><input type="checkbox" id="labels-toggle" checked /> Imena</label>
+        <label><input type="checkbox" id="traffic-toggle" checked /> Pretok cest</label>
+        <label><input type="checkbox" id="lidar-toggle" checked /> LiDAR relief / DMV</label>
+        <label><input type="checkbox" id="satellite-toggle" /> Satelitska slika</label>
+      </div>
+    </main>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
