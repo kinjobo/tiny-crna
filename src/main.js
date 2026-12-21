@@ -1,35 +1,53 @@
 import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import './style.css';
+import {
+  GEOHUB_BOUNDS,
+  GEOHUB_RASTERS,
+  DMR_ATTRIBUTION,
+  createD96RasterLoader,
+  loadDmrTile
+} from './geohub.js';
 
 const CRNA = [14.8505, 46.4706];
+const HOME_VIEW = { center: CRNA, zoom: 15.2, pitch: 52, bearing: -18 };
+
+maplibregl.addProtocol('dof2023', createD96RasterLoader(GEOHUB_RASTERS.dof2023.base));
+maplibregl.addProtocol('lidar2325', createD96RasterLoader(GEOHUB_RASTERS.lidar2325.base));
+maplibregl.addProtocol('dmr1', loadDmrTile);
 
 const map = new maplibregl.Map({
   container: 'map',
   style: 'https://tiles.openfreemap.org/styles/positron',
-  center: CRNA,
-  zoom: 15.2,
-  pitch: 52,
-  bearing: -18,
-  antialias: true
+  ...HOME_VIEW,
+  antialias: true,
+  attributionControl: false
 });
 
+map.addControl(new maplibregl.AttributionControl({
+  compact: true,
+  customAttribution: 'Vreme: <a href="https://open-meteo.com/">Open-Meteo</a>'
+}), 'bottom-left');
+
+let mapReady = false;
+let symbolLayerIds = [];
+
 map.on('load', () => {
-  map.addSource('lidar-dem', {
+  // 3D teren iz državnega lidarskega modela reliefa DMR1 (1 m), zunaj Slovenije javne Terrarium ploščice.
+  map.addSource('terrain-dmr1', {
     type: 'raster-dem',
-    tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'],
+    tiles: ['dmr1://{z}/{x}/{y}'],
     tileSize: 256,
     encoding: 'terrarium',
-    maxzoom: 15,
-    attribution: 'Relief: public elevation tiles'
+    maxzoom: 16,
+    attribution: DMR_ATTRIBUTION
   });
-  map.setTerrain({ source: 'lidar-dem', exaggeration: 1.35 });
 
   map.addSource('satellite-esri', {
     type: 'raster',
     tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
     tileSize: 256,
-    attribution: 'Satellitski posnetek: Esri, Maxar, Earthstar Geographics'
+    attribution: 'Satelitski posnetek: Esri, Maxar, Earthstar Geographics'
   });
   const firstSymbolLayer = map.getStyle().layers.find(layer => layer.type === 'symbol');
   map.addLayer({
@@ -37,6 +55,44 @@ map.on('load', () => {
     type: 'raster',
     source: 'satellite-esri',
     paint: { 'raster-opacity': 1, 'raster-fade-duration': 300 },
+    layout: { visibility: 'none' }
+  }, firstSymbolLayer?.id);
+
+  // Ostrejši letalski posnetki po poplavah 2023 (kjer obstajajo) čez Esri podlago.
+  map.addSource('dof-poplave-2023', {
+    type: 'raster',
+    tiles: ['dof2023://{z}/{x}/{y}'],
+    tileSize: 256,
+    minzoom: 12,
+    maxzoom: 19,
+    bounds: GEOHUB_BOUNDS,
+    attribution: GEOHUB_RASTERS.dof2023.attribution
+  });
+  map.addLayer({
+    id: 'flood-imagery',
+    type: 'raster',
+    source: 'dof-poplave-2023',
+    minzoom: 12,
+    paint: { 'raster-fade-duration': 200 },
+    layout: { visibility: 'none' }
+  }, firstSymbolLayer?.id);
+
+  // Prikaz reliefa iz zadnjega lidarskega snemanja 2023–2025.
+  map.addSource('lidar-2023-25', {
+    type: 'raster',
+    tiles: ['lidar2325://{z}/{x}/{y}'],
+    tileSize: 256,
+    minzoom: 12,
+    maxzoom: 19,
+    bounds: GEOHUB_BOUNDS,
+    attribution: GEOHUB_RASTERS.lidar2325.attribution
+  });
+  map.addLayer({
+    id: 'lidar-relief',
+    type: 'raster',
+    source: 'lidar-2023-25',
+    minzoom: 12,
+    paint: { 'raster-opacity': 0.9, 'raster-fade-duration': 200 },
     layout: { visibility: 'none' }
   }, firstSymbolLayer?.id);
 
@@ -71,120 +127,219 @@ map.on('load', () => {
   map.addLayer({ id:'traffic-glow', type:'line', source:'traffic', paint:{'line-color':'#ef9b67','line-width':7,'line-opacity':.16,'line-blur':3 }});
   map.addLayer({ id:'traffic-line', type:'line', source:'traffic', layout:{'line-cap':'round','line-join':'round'}, paint:{'line-color':'#cc7953','line-width':2,'line-opacity':.75 }});
 
+  // Koordinate cerkve in šole iz OpenStreetMap (OpenFreeMap poi sloj).
   const poi = [
     ['Občina', 14.84855, 46.47014, 'O'],
-    ['Župnijska cerkev', 14.85410, 46.47095, 'C'],
-    ['Osnovna šola', 14.84720, 46.47220, 'Š']
+    ['Župnijska cerkev sv. Ožbolta', 14.84970, 46.47015, 'C'],
+    ['Osnovna šola Črna na Koroškem', 14.85560, 46.46831, 'Š']
   ];
   poi.forEach(([name,lng,lat,label]) => {
     const el = document.createElement('div');
     el.className = 'marker';
-    el.innerHTML = `<span>${label}</span>`;
+    const span = document.createElement('span');
+    span.textContent = label;
+    el.append(span);
     el.title = name;
-    new maplibregl.Marker({element:el}).setLngLat([lng,lat]).setPopup(new maplibregl.Popup({offset:18}).setHTML(`<strong>${name}</strong>`)).addTo(map);
+    const popupContent = document.createElement('strong');
+    popupContent.textContent = name;
+    new maplibregl.Marker({element:el}).setLngLat([lng,lat]).setPopup(new maplibregl.Popup({offset:18}).setDOMContent(popupContent)).addTo(map);
   });
-});
 
-map.addControl(new maplibregl.NavigationControl({showCompass:false,showZoom:false}), 'top-right');
+  symbolLayerIds = map.getStyle().layers.filter(layer => layer.type === 'symbol').map(layer => layer.id);
+  mapReady = true;
+  applyAllLayers();
+});
 
 const dateFormatter = new Intl.DateTimeFormat('sl-SI', { weekday:'long', day:'numeric', month:'long' });
 document.querySelector('#date').textContent = dateFormatter.format(new Date());
 
 document.querySelector('#zoom-in').addEventListener('click', () => map.zoomIn({duration:500}));
 document.querySelector('#zoom-out').addEventListener('click', () => map.zoomOut({duration:500}));
-document.querySelector('#compass').addEventListener('click', () => map.easeTo({bearing:-18,pitch:52,duration:700}));
+document.querySelector('#compass').addEventListener('click', () => map.easeTo({bearing:0,duration:700}));
 
+let locationMarker;
 document.querySelector('#locate').addEventListener('click', () => {
   if (!navigator.geolocation) return;
   navigator.geolocation.getCurrentPosition(pos => {
     const lngLat = [pos.coords.longitude,pos.coords.latitude];
-    new maplibregl.Marker({color:'#557469'}).setLngLat(lngLat).addTo(map);
+    locationMarker ??= new maplibregl.Marker({color:'#557469'}).setLngLat(lngLat).addTo(map);
+    locationMarker.setLngLat(lngLat);
     map.flyTo({center:lngLat,zoom:16,pitch:52,duration:1400});
-  }, () => alert('Lokacije ni mogoče pridobiti.')); 
+  }, () => alert('Lokacije ni mogoče pridobiti.'));
 });
+
+// --- Sloji ---------------------------------------------------------------------------------
 
 const layersButton = document.querySelector('#layers-button');
 const layersPanel = document.querySelector('#layers-panel');
-layersButton.addEventListener('click', () => { layersPanel.hidden = !layersPanel.hidden; });
+const layersBadge = layersButton.querySelector('span');
+const layerInputs = [...layersPanel.querySelectorAll('input[type="checkbox"]')];
+layersButton.addEventListener('click', () => {
+  layersPanel.hidden = !layersPanel.hidden;
+  layersButton.setAttribute('aria-expanded', String(!layersPanel.hidden));
+});
 
-document.querySelector('#traffic-toggle').addEventListener('change', event => {
-  ['traffic-glow','traffic-line'].forEach(id => {
-    if (map.getLayer(id)) map.setLayoutProperty(id,'visibility',event.target.checked?'visible':'none');
-  });
+const checked = id => document.querySelector(`#${id}`).checked;
+const setVisible = (ids, visible) => ids.forEach(id => {
+  if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', visible ? 'visible' : 'none');
 });
-document.querySelector('#buildings-toggle').addEventListener('change', event => {
-  document.querySelectorAll('.marker').forEach(marker => marker.style.display = event.target.checked?'grid':'none');
-  if (map.getLayer('building-3d')) map.setLayoutProperty('building-3d','visibility',event.target.checked?'visible':'none');
-});
-document.querySelector('#lidar-toggle').addEventListener('change', event => {
-  if (event.target.checked) {
-    if (!map.getSource('lidar-dem')) {
-      map.addSource('lidar-dem',{type:'raster-dem',tiles:['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'],tileSize:256,encoding:'terrarium',maxzoom:15});
-    }
-    map.setTerrain({source:'lidar-dem',exaggeration:1.35});
-  } else {
-    map.setTerrain(null);
-  }
-});
-document.querySelector('#satellite-toggle').addEventListener('change', event => {
-  if (map.getLayer('satellite-imagery')) {
-    map.setLayoutProperty('satellite-imagery','visibility',event.target.checked?'visible':'none');
-  }
-});
-document.querySelector('#labels-toggle').addEventListener('change', event => {
-  const style = map.getStyle();
-  style.layers.filter(layer => layer.type === 'symbol').forEach(layer => map.setLayoutProperty(layer.id,'visibility',event.target.checked?'visible':'none'));
-});
+
+const layerAppliers = {
+  'traffic-toggle': on => setVisible(['traffic-glow','traffic-line'], on),
+  'buildings-toggle': on => {
+    document.querySelectorAll('.marker').forEach(marker => { marker.style.display = on ? 'grid' : 'none'; });
+    setVisible(['building-3d'], on);
+  },
+  'terrain-toggle': on => map.setTerrain(on ? { source:'terrain-dmr1', exaggeration:1 } : null),
+  'lidar-relief-toggle': on => setVisible(['lidar-relief'], on),
+  'satellite-toggle': on => setVisible(['satellite-imagery','flood-imagery'], on),
+  'labels-toggle': on => setVisible(symbolLayerIds, on)
+};
+
+function updateLayersBadge() {
+  layersBadge.textContent = String(layerInputs.filter(input => input.checked).length);
+}
+
+function applyLayer(id) {
+  updateLayersBadge();
+  if (mapReady) layerAppliers[id](checked(id));
+}
+
+function applyAllLayers() {
+  Object.keys(layerAppliers).forEach(applyLayer);
+}
+
+layerInputs.forEach(input => input.addEventListener('change', () => applyLayer(input.id)));
+updateLayersBadge();
+
+// --- Vreme ---------------------------------------------------------------------------------
+
+const WEATHER_CODES = {
+  0: ['Jasno', '☀'],
+  1: ['Pretežno jasno', '🌤'],
+  2: ['Delno oblačno', '⛅'],
+  3: ['Oblačno', '☁'],
+  45: ['Megla', '≋'],
+  48: ['Megla z ivjem', '≋'],
+  51: ['Rahlo rosenje', '🌦'],
+  53: ['Rosenje', '🌦'],
+  55: ['Močno rosenje', '🌦'],
+  56: ['Rosenje, ki zmrzuje', '🧊'],
+  57: ['Močno rosenje, ki zmrzuje', '🧊'],
+  61: ['Rahel dež', '☂'],
+  63: ['Dežuje', '☂'],
+  65: ['Močan dež', '☂'],
+  66: ['Žled', '🧊'],
+  67: ['Močan žled', '🧊'],
+  71: ['Rahlo sneži', '❄'],
+  73: ['Sneži', '❄'],
+  75: ['Močno sneži', '❄'],
+  77: ['Snežna zrna', '❄'],
+  80: ['Rahle plohe', '🌦'],
+  81: ['Plohe', '🌧'],
+  82: ['Močne plohe', '🌧'],
+  85: ['Snežne plohe', '🌨'],
+  86: ['Močne snežne plohe', '🌨'],
+  95: ['Nevihta', '⚡'],
+  96: ['Nevihta s točo', '⚡'],
+  99: ['Močna nevihta s točo', '⚡']
+};
 
 async function loadWeather() {
   try {
-    const params = new URLSearchParams({ latitude:'46.4706', longitude:'14.8505', current:'temperature_2m,apparent_temperature,weather_code,wind_speed_10m', hourly:'temperature_2m,weather_code', forecast_days:'4', timezone:'Europe/Ljubljana' });
+    const params = new URLSearchParams({ latitude:'46.4706', longitude:'14.8505', current:'temperature_2m,weather_code,wind_speed_10m', hourly:'temperature_2m', forecast_days:'2', timezone:'Europe/Ljubljana' });
     const response = await fetch(`https://api.open-meteo.com/v1/forecast?${params}`);
+    if (!response.ok) throw new Error(`Open-Meteo ${response.status}`);
     const data = await response.json();
-    const temperature = Math.round(data.current.temperature_2m);
-    document.querySelector('#temperature').textContent = `${temperature}°`;
+    document.querySelector('#temperature').textContent = `${Math.round(data.current.temperature_2m)}°`;
     document.querySelector('#wind').textContent = `Veter ${Math.round(data.current.wind_speed_10m)} km/h`;
-    const code = data.current.weather_code;
-    const conditionMap = [[0,'Jasno','☀'],[1,'Pretežno jasno','🌤'],[2,'Oblačno','⛅'],[3,'Oblačno','☁'],[45,'Megla','≋'],[61,'Dežuje','☂'],[71,'Sneži','❄'],[95,'Nevihta','⚡']];
-    let found = conditionMap.find(([from]) => from === code) || [code,'Vremenski podatki','◌'];
-    document.querySelector('#condition').textContent = found[1];
-    document.querySelector('#weather-icon').textContent = found[2];
+    const [condition, icon] = WEATHER_CODES[data.current.weather_code] || ['Vremenski podatki', '◌'];
+    document.querySelector('#condition').textContent = condition;
+    document.querySelector('#weather-icon').textContent = icon;
 
-    const now = new Date();
-    const times = data.hourly.time.filter((_,i) => i%6 === 0).slice(0,4);
-    document.querySelector('#forecast').innerHTML = times.map((time,i) => {
-      const index = data.hourly.time.indexOf(time);
-      const hour = i === 0 ? 'zdaj' : new Intl.DateTimeFormat('sl-SI',{hour:'2-digit'}).format(new Date(time));
-      return `<div><span>${hour}</span><b>${Math.round(data.hourly.temperature_2m[index])}°</b></div>`;
-    }).join('');
+    // Časi so v krajevnem času Ljubljane ("YYYY-MM-DDTHH:MM"), zato primerjamo nize, ne Date v brskalnikovem pasu.
+    const currentHour = data.current.time.slice(0, 13);
+    const start = Math.max(0, data.hourly.time.findIndex(time => time.slice(0, 13) === currentHour));
+    const forecast = document.querySelector('#forecast');
+    forecast.replaceChildren(...[0, 6, 12, 18].map(offset => {
+      const index = start + offset;
+      const cell = document.createElement('div');
+      const label = document.createElement('span');
+      label.textContent = offset === 0 ? 'zdaj' : `${Number(data.hourly.time[index].slice(11, 13))}h`;
+      const value = document.createElement('b');
+      value.textContent = `${Math.round(data.hourly.temperature_2m[index])}°`;
+      cell.append(label, value);
+      return cell;
+    }));
   } catch {
     document.querySelector('#condition').textContent = 'Vremena ni mogoče naložiti';
   }
 }
 loadWeather();
 
+// --- Iskanje (Nominatim: samo ob potrditvi, največ 1 zahteva na sekundo) -------------------
+
 const searchForm = document.querySelector('#search-form');
 const searchInput = document.querySelector('#search-input');
 const searchResults = document.querySelector('#search-results');
-let searchTimer;
-searchInput.addEventListener('input', () => {
-  clearTimeout(searchTimer);
-  const query = searchInput.value.trim();
-  if (query.length < 3) { searchResults.hidden = true; return; }
-  searchTimer = setTimeout(async () => {
-    try {
-      const params = new URLSearchParams({ q:`${query}, Črna na Koroškem, Slovenija`, format:'json', limit:'6', addressdetails:'1' });
-      const response = await fetch(`https://nominatim.openstreetmap.org/search?${params}`, {headers:{'Accept-Language':'sl'}});
-      const results = await response.json();
-      searchResults.innerHTML = results.map((item,i) => `<button type="button" data-i="${i}">${item.display_name}</button>`).join('');
-      searchResults.hidden = results.length === 0;
-      searchResults.querySelectorAll('button').forEach((button,i) => button.addEventListener('click', () => {
-        const item = results[i];
+const NOMINATIM_MIN_INTERVAL = 1100;
+let lastSearchAt = 0;
+let searchController;
+let searchSeq = 0;
+
+function showSearchMessage(text) {
+  const message = document.createElement('p');
+  message.className = 'search-message';
+  message.textContent = text;
+  searchResults.replaceChildren(message);
+  searchResults.hidden = false;
+}
+
+async function runSearch(query) {
+  const seq = ++searchSeq;
+  searchController?.abort();
+  searchController = new AbortController();
+  const wait = lastSearchAt + NOMINATIM_MIN_INTERVAL - Date.now();
+  if (wait > 0) await new Promise(resolve => setTimeout(resolve, wait));
+  if (seq !== searchSeq) return;
+  lastSearchAt = Date.now();
+  try {
+    const params = new URLSearchParams({ q:`${query}, Črna na Koroškem, Slovenija`, format:'json', limit:'6' });
+    const response = await fetch(`https://nominatim.openstreetmap.org/search?${params}`, { headers:{'Accept-Language':'sl'}, signal:searchController.signal });
+    if (!response.ok) throw new Error(`Nominatim ${response.status}`);
+    const results = await response.json();
+    if (seq !== searchSeq) return;
+    if (results.length === 0) { showSearchMessage('Ni zadetkov.'); return; }
+    searchResults.replaceChildren(...results.map(item => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = item.display_name;
+      button.addEventListener('click', () => {
+        searchSeq++;
+        searchController?.abort();
         map.flyTo({center:[Number(item.lon),Number(item.lat)],zoom:17,pitch:55,duration:1400});
         searchInput.value = item.display_name.split(',')[0];
         searchResults.hidden = true;
-      }));
-    } catch { searchResults.hidden = true; }
-  }, 350);
+      });
+      return button;
+    }));
+    searchResults.hidden = false;
+  } catch (error) {
+    if (error.name === 'AbortError' || seq !== searchSeq) return;
+    showSearchMessage('Iskanje trenutno ni na voljo.');
+  }
+}
+
+searchForm.addEventListener('submit', event => {
+  event.preventDefault();
+  const query = searchInput.value.trim();
+  if (query.length < 2) return;
+  runSearch(query);
 });
-searchForm.addEventListener('submit', event => event.preventDefault());
+searchInput.addEventListener('input', () => {
+  if (searchInput.value.trim() === '') {
+    searchSeq++;
+    searchController?.abort();
+    searchResults.hidden = true;
+  }
+});

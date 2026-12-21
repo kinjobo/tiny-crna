@@ -11,11 +11,25 @@ npm run dev
 
 ## Funkcije
 
-- 3D stavbe in isometrični pogled
-- iskanje po naslovih in krajih prek Nominatim/OpenStreetMap
-- sprotno vreme prek Open-Meteo
-- skrita/vidna izhodiščna plast stavb, oznak in simuliranega cestnega prometa
-- odzivna vmesnik zasnova za mobilne naprave
-- 3D stavbe iz OpenMapTiles podatkovnih slojev
-- izbirna satelitska podlaga Esri/Maxar za pogled iz zraka
-- relief iz javnih DMV ploščic (za uradne GURS LiDAR/DMV datoteke je v kodo dodan ločen DEM-sloj, ko je dostopen publikacijiski vir)
+- 3D stavbe (OpenMapTiles/OpenFreeMap) in izometrični pogled
+- 3D teren iz državnega lidarskega modela reliefa **DMR1** (GURS, 1 m) prek GeoHub-SI; zunaj Slovenije javne Terrarium ploščice (Mapzen)
+- **letalski posnetki po poplavah avgusta 2023** (Direkcija RS za vode, GeoHub-SI, do ~26 cm/px), prekrivajo satelitsko podlago Esri, kjer obstajajo
+- **lidar relief 2023–2025** (GURS, prikaz ZRC SAZU) kot izbirni sloj
+- iskanje po naslovih in krajih prek Nominatim/OpenStreetMap (ob potrditvi z Enter, največ 1 zahteva na sekundo)
+- sprotno vreme in napoved prek Open-Meteo
+- ponazoritev cestnega prometa (ni pravi promet)
+- odzivna zasnova vmesnika za mobilne naprave
+
+## Državni podatki z GeoHub-SI
+
+Storitve na `geohub.gov.si` ne pošiljajo CORS glav, zato jih aplikacija bere prek proxyja v
+`vite.config.js` (poti `/geohub-dof2023`, `/geohub-lidar2325`, `/geohub-dmr1`). Proxy deluje v
+`npm run dev` in `npm run preview`. Pri objavi statične mape `dist/` je treba enake poti nastaviti
+na spletnem strežniku (npr. nginx `proxy_pass`), sicer ti sloji ostanejo prazni, teren pa pade
+nazaj na Terrarium ploščice.
+
+Ploščice posnetkov so na strežniku v D96/TM (EPSG:3794); `src/geohub.js` jih sproti preslika v
+Web Mercator. DMR1 strežnik vrne že v Web Mercator (`exportImage`).
+
+Opomba: DMR1 je različica 2022 (pred poplavami). Novejši lidar 2023–2025 je javno dostopen le kot
+prikaz reliefa, ne kot višinski podatki, zato je oblika terena še iz DMR1.
