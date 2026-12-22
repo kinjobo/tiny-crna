@@ -17,7 +17,7 @@ npm run dev
 - **lidar relief 2023–2025** (GURS, prikaz ZRC SAZU) kot izbirni sloj
 - iskanje po naslovih in krajih prek Nominatim/OpenStreetMap (ob potrditvi z Enter, največ 1 zahteva na sekundo)
 - sprotno vreme in napoved prek Open-Meteo
-- ponazoritev cestnega prometa (ni pravi promet)
+- cestni promet v 3D maketi po štetju prometa DRSI (gostota in sestava vozil), avtobusi po voznem redu
 - odzivna zasnova vmesnika za mobilne naprave
 
 ## Državni podatki z GeoHub-SI
@@ -60,7 +60,7 @@ npm run lidar:buildings   # prenese ARSO lidar (LAZ) in OSM v .lidar-cache/
 npm run city:gurs         # kataster stavb in zbirni kataster GJI za občino (GURS) v .lidar-cache/gurs/
 npm run city:ortho        # ortofoto DOF 2023 (GURS, GeoHub-SI): vrste tal po 2 m celicah v .lidar-cache/derived/
 npm run city:extract      # en prehod čez lidar: tla, krošnje, točke stavb (~10–15 min)
-npm run city:build        # teren, drevesa, strehe, OSM -> public/city/*.json|bin
+npm run city:build        # teren, drevesa, strehe, OSM, štetje prometa (DRSI) -> public/city/*.json|bin
 npm run city:buses        # vozni red (GTFS) -> public/city/buses.json
 ```
 
@@ -78,11 +78,26 @@ npm run city:buses        # vozni red (GTFS) -> public/city/buses.json
   izdanki, melišča) so na tleh obarvane sivo; na najbolj skalnatih mestih stojijo nizkopoligonske skale.
 - **Markirane poti**: planinske in gorskokolesarske poti ter ferate iz relacij OSM (`route=hiking|foot|mtb`)
   in poti z oznako `mtb:scale`; planinske rdeče črtkano, gorskokolesarske vijolično, ferate pikčasto.
+- **Singletraili** (`scripts/city/gpx-trails.mjs`, GPX v `scripts/city/trails/`): imenovane gorskokolesarske
+  steze, ki jih v OSM ni (Žična trail 1–3, The Ridge, Kavsakov vrh Ridge Trail), iz GPX s
+  [Trailguide](https://trailguide.net/) (P. Seidl, J. Hercog). Narisane v barvi težavnosti (modra, rdeča,
+  črna), z napisi; v gozdu je ob stezi ozek presek, del pod krošnjami pa se vidi prosojno. Nova steza:
+  GPX v mapo `trails/` in vrstica v `GPX_TRAILS`.
 - **Ročni popravki** (`scripts/city/corrections.mjs`): manjši objekti, ki jih ni v katastru ne v lidarju
   (nadstreški, rastlinjaki), z obrisi, odčitanimi z ortofota.
 - **Avtobusi**: nacionalni vozni red IJPP v formatu GTFS (DUJPP, objavljen na [NAP](https://www.nap.si),
   licenca CC BY-SA 4.0). Položaj avtobusa je izračunan iz voznega reda (ni sprotnega sledenja); vozijo
-  po cesti iz OSM. Avtomobili so simulirani (podatkov o sprotnem prometu za Črno ni).
+  po cesti iz OSM.
+- **Promet** (`scripts/city/traffic-counts.mjs`): povprečni letni dnevni promet (PLDP) in sestava vozil
+  (osebna, lahka/srednja/težka tovorna, s prikolico, vlačilci, motorji) iz štetja DRSI
+  ([Prometne obremenitve](https://podatki.gov.si/dataset/pldp-karte-prometnih-obremenitev), OPSI, CC BY 4.0;
+  `city:build` vzame najnovejše leto) za odseke R2-425 Mežica–Črna, R2-425 Črna–Šentvid in RT-926
+  Koprivna–Črna. Odseki so povezani s cestami v OSM (`ref`) od krožišča v središču do roba makete.
+  Posamezna vozila so simulirana: dnevna količina in sestava sta iz štetja, porazdelitev po urah,
+  delavnikih, sobotah, nedeljah in praznikih ter jutranja in popoldanska migracija na odseku proti Mežici
+  pa so tipične za regionalne ceste (ocena, ne meritev števca). Ob nedeljah in praznikih je tovornjakov
+  malo (omejitev vožnje), motorji vozijo predvsem poleti. Sprotnih podatkov števcev (promet.si) maketa ne
+  uporablja, ker niso prosto dostopni brez registracije.
 - **Ulične svetilke**: svetila javne razsvetljave iz zbirnega katastra gospodarske javne infrastrukture
   (GURS, JGP, CC BY 4.0; vrsta objekta 2111 »Svetilo«) na izmerjenih položajih s pravo višino droga.
 

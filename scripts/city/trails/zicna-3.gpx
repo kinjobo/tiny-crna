@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<gpx version="1.1" creator="Trailguide" xmlns="http://www.topografix.com/GPX/1/1" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:gpxtpx="http://www.garmin.com/xmlschemas/TrackPointExtension/v1" xsi:schemaLocation="http://www.topografix.com/GPX/1/1 http://www.topografix.com/GPX/1/1/gpx.xsd http://www.cluetrust.com/XML/GPXDATA/1/0 http://www.cluetrust.com/Schemas/gpxdata10.xsd http://www.garmin.com/xmlschemas/TrackPointExtension/v1 http://www.garmin.com/xmlschemas/TrackPointExtensionv1.xsd" xmlns:gpxdata="http://www.cluetrust.com/XML/GPXDATA/1/0">
+<metadata>
+<name>Zicna%20trail%203</name>
+<author><name>Jani Hercog</name></author>
+<copyright author="Trailguide"><year>2019</year></copyright>
+<keywords>trail,blue</keywords>
+</metadata>
+<trk>
+<name>Zicna%20trail%203</name>
+<trkseg><trkpt lat="46.462929" lon="14.844422"><ele>763</ele></trkpt>
+<trkpt lat="46.46309" lon="14.843902"><ele>758</ele></trkpt>
+<trkpt lat="46.463269" lon="14.843867"><ele>749</ele></trkpt>
+<trkpt lat="46.463516" lon="14.843461"><ele>737</ele></trkpt>
+<trkpt lat="46.463655" lon="14.843265"><ele>728</ele></trkpt>
+<trkpt lat="46.463835" lon="14.843264"><ele>717</ele></trkpt>
+<trkpt lat="46.463996" lon="14.843113"><ele>708</ele></trkpt>
+<trkpt lat="46.464113" lon="14.842876"><ele>702</ele></trkpt>
+<trkpt lat="46.464295" lon="14.842818"><ele>695</ele></trkpt>
+<trkpt lat="46.464369" lon="14.843059"><ele>693</ele></trkpt>
+<trkpt lat="46.464535" lon="14.843188"><ele>687</ele></trkpt>
+<trkpt lat="46.464651" lon="14.843411"><ele>683</ele></trkpt>
+<trkpt lat="46.464757" lon="14.843666"><ele>682</ele></trkpt>
+</trkseg>
+</trk>
+</gpx>

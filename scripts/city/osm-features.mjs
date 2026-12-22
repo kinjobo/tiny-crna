@@ -69,7 +69,7 @@ export function osmFeatures(osm) {
       // enosmernost: krožišča so enosmerna; oneway=-1 pomeni obratno smer risanja
       const oneway = t.oneway === 'yes' || t.oneway === '1' || t.oneway === '-1' || ((t.junction === 'roundabout' || t.junction === 'circular') && t.oneway !== 'no');
       if (t.oneway === '-1') pts.reverse();
-      if (pts.some(inArea)) roads.push({ k: t.highway, w: ROAD_WIDTH[t.highway], b: t.bridge === 'yes' ? 1 : 0, o: oneway ? 1 : undefined, n: t.name || undefined, pts });
+      if (pts.some(inArea)) roads.push({ k: t.highway, w: ROAD_WIDTH[t.highway], b: t.bridge === 'yes' ? 1 : 0, o: oneway ? 1 : undefined, n: t.name || undefined, r: t.ref || undefined, pts });
       continue;
     }
     if (e.type === 'way' && t.waterway && t.tunnel !== 'culvert' && t.tunnel !== 'yes') {

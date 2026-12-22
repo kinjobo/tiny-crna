@@ -60,7 +60,7 @@ function collect(city) {
   }
   // markirane poti
   const TRAIL_ICON = { hike: '🥾', mtb: '🚵', ferrata: '🧗' };
-  for (const t of city.trails?.labels || []) add(t.n, `trail lbl-trail-${t.k}`, 30, t.p[0], t.p[1], 3, 2200, TRAIL_ICON[t.k]);
+  for (const t of city.trails?.labels || []) add(t.n, `trail lbl-trail-${t.k}${t.d ? ` lbl-diff-${t.d}` : ''}`, t.d ? 34 : 30, t.p[0], t.p[1], 3, 2200, TRAIL_ICON[t.k]);
   // reke in potoki
   const water = new Map();
   for (const w of city.osm.waterways) {

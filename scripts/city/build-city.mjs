@@ -7,6 +7,8 @@ import { AREA, DERIVED, GRID, ORIGIN, OUT, gridSize } from './config.mjs';
 import { fillHoles, gaussian, sampleBilinear } from './raster.mjs';
 import { loadOsm, loadRoutes } from './osm.mjs';
 import { buildingMeta, osmFeatures, trailFeatures } from './osm-features.mjs';
+import { gpxTrails } from './gpx-trails.mjs';
+import { loadCounts, trafficLinks } from './traffic-counts.mjs';
 import { cadastreRoof, fitRoof, steppedRoof } from './roofs.mjs';
 import { loadGurs } from './gurs.mjs';
 import { footprints, matchOsm } from './footprints.mjs';
@@ -296,11 +298,39 @@ log(`stavb: ${buildings.length} (kataster ${knList.length}, od tega z OSM imenom
 // --- OSM ---------------------------------------------------------------------------------------------
 const features = osmFeatures(osm);
 const trails = trailFeatures(await loadRoutes(), osm);
+// imenovani singletraili iz GPX (trails/*.gpx), ki jih v OSM ni
+const singles = gpxTrails();
+trails.lines.push(...singles.lines);
+trails.labels.push(...singles.labels);
+for (const t of singles.info) log(`singletrail ${t.name}: ${t.d || '?'}, ${t.km.toFixed(2)} km${t.cut ? `, ${t.cut} točk zunaj modela` : ''} (GPX: ${t.author || '?'})`);
+// presek skozi gozd: drevesa, katerih krošnja sega čez stezo, odstranimo, da je steza od zgoraj vidna
+{
+  const segs = [];
+  for (const l of singles.lines) for (let i = 1; i < l.pts.length; i++) segs.push([...l.pts[i - 1], ...l.pts[i]]);
+  const distSeg = (x, y, [ax, ay, bx, by]) => {
+    const dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy;
+    const t = L ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L)) : 0;
+    return Math.hypot(x - ax - t * dx, y - ay - t * dy);
+  };
+  const before = trees.length;
+  trees = trees.filter(([x, y, , , r]) => {
+    const lim = Math.max(2.5, 0.7 * r);
+    for (const sg of segs) {
+      if (x < Math.min(sg[0], sg[2]) - lim || x > Math.max(sg[0], sg[2]) + lim || y < Math.min(sg[1], sg[3]) - lim || y > Math.max(sg[1], sg[3]) + lim) continue;
+      if (distSeg(x, y, sg) < lim) return false;
+    }
+    return true;
+  });
+  log(`presek za singletraile: odstranjenih dreves ${before - trees.length}`);
+}
 {
   const km = k => (trails.lines.filter(l => l.k === k).reduce((s, l) => s + l.pts.reduce((a, p, i) => i ? a + Math.hypot(p[0] - l.pts[i - 1][0], p[1] - l.pts[i - 1][1]) : 0, 0), 0) / 1000).toFixed(1);
   log(`markirane poti: planinske ${km('hike')} km, gorskokolesarske ${km('mtb')} km, ferate ${km('ferrata')} km; napisov ${trails.labels.length}`);
 }
 log(`OSM: cest ${features.roads.length}, vodotokov ${features.waterways.length}, območij ${features.areas.length}, točk ${features.pois.length}`);
+// prometne obremenitve (PLDP) državnih cest v modelu, s potmi od krožišča v Črni do roba modela
+const traffic = trafficLinks(await loadCounts(), features.roads);
+if (traffic) log(`promet (${traffic.source}): ${traffic.links.map(l => `${l.label} ${l.pldp} vozil/dan, ${l.length} m`).join('; ')}`);
 
 // --- skalni izdanki ----------------------------------------------------------------------------------
 // Na skalnatih celicah (rock) nizkopoligonske skale: na celico največ ena, verjetnost narašča z deležem
@@ -378,9 +408,11 @@ const city = {
     k: s.k, c: [r1((s.x0 + s.x1) / 2 - ORIGIN[0]), r1((s.y0 + s.y1) / 2 - ORIGIN[1])], size: [r1(s.x1 - s.x0), r1(s.y1 - s.y0)], h: s.h
   })),
   osm: features,
-  // markirane poti iz OSM: lines [{ k: 'hike' | 'mtb' | 'ferrata', pts }], labels [{ k, n, p }]
+  // markirane poti iz OSM in singletraili iz GPX: lines [{ k: 'hike' | 'mtb' | 'ferrata', n?, d? (blue|red|black), pts }], labels [{ k, n, d?, p }]
   trails,
-  sources: { lidar: 'ARSO/GURS 2014–15', osm: osm.osm3s?.timestamp_osm_base, gurs: 'GURS, kataster stavb in zbirni kataster GJI (CC BY 4.0)', ortho: ortho?.meta.source }
+  // promet po štetju DRSI: links [{ id, label, counter, pldp, mix, town, v, local, length, pts (od krožišča navzven) }]
+  traffic,
+  sources: { lidar: 'ARSO/GURS 2014–15', osm: osm.osm3s?.timestamp_osm_base, gurs: 'GURS, kataster stavb in zbirni kataster GJI (CC BY 4.0)', ortho: ortho?.meta.source, traffic: traffic?.source, singletrails: singles.info.length ? `GPX: ${[...new Set(singles.info.map(t => t.author).filter(Boolean))].join(', ')} (Trailguide)` : undefined }
 };
 writeFileSync(new URL('city.json', OUT), JSON.stringify(city));
 log(`zapisano: city.json ${(JSON.stringify(city).length / 1e6).toFixed(1)} MB, trees.bin ${(treeBuf.byteLength / 1e6).toFixed(1)} MB, terrain.bin ${(terrain.byteLength / 1e6).toFixed(1)} MB`);

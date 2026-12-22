@@ -118,18 +118,23 @@ export function createGroundTexture(city, maxSize = 4096) {
   // Markirane poti (OSM): gorskokolesarske vijolično, planinske rdeče črtkano, ferate temno rdeče s pikami.
   // Vse na beli podlagi, da se ločijo od gozda in cest.
   const trails = city.trails?.lines || [];
-  const strokeTrails = (k, color, width, dash) => {
+  // singletraili iz GPX (d = težavnost) polno v barvi težavnosti: modra, rdeča, črna
+  const strokeTrails = (k, color, width, dash, d) => {
     ctx.beginPath();
-    for (const t of trails) if (t.k === k) pathOf(t.pts);
+    for (const t of trails) if (t.k === k && t.d === d) pathOf(t.pts);
     ctx.setLineDash(dash.map(d => d * scale));
     ctx.strokeStyle = color;
     ctx.lineWidth = Math.max(1, width * scale);
     ctx.stroke();
   };
   for (const k of ['mtb', 'hike', 'ferrata']) strokeTrails(k, 'rgba(255,255,255,0.8)', 4, []);
+  for (const d of ['blue', 'red', 'black']) strokeTrails('mtb', 'rgba(255,255,255,0.85)', 4.6, [], d);
   strokeTrails('mtb', '#8e3fbf', 2.4, []);
   strokeTrails('hike', '#d4252b', 2.2, [7, 5]);
   strokeTrails('ferrata', '#6e1414', 2.6, [2, 2.5]);
+  strokeTrails('mtb', '#1f62c9', 2.8, [], 'blue');
+  strokeTrails('mtb', '#cf2020', 2.8, [], 'red');
+  strokeTrails('mtb', '#161616', 2.8, [], 'black');
   ctx.setLineDash([]);
 
   const texture = new THREE.CanvasTexture(canvas);

@@ -9,6 +9,7 @@ import { sunPosition, sunDirection } from './sun.js';
 import { initWeather } from './weather.js';
 import { buildLamps } from './lamps.js';
 import { createLabels } from './labels.js';
+import { buildSingletrails } from './singletrails.js';
 import { buildAerialways } from './aerialways.js';
 import { buildTraffic, fmtTime } from './traffic.js';
 import { createPrecipitation, addSnowCover, precipFromCode } from './precip.js';
@@ -132,6 +133,7 @@ async function load() {
   scene.add(lampsGroup);
   aerialGroup = buildAerialways(city, terrain, elev0);
   scene.add(aerialGroup);
+  scene.add(buildSingletrails(city, terrain, elev0));
   // vozni red je neobvezen: brez njega vozijo le avtomobili
   const gtfs = await gtfsPromise;
   trafficGroup = buildTraffic(city, terrain, elev0, gtfs);
@@ -282,7 +284,20 @@ canvas.addEventListener('pointerup', e => {
   const card = $('card');
   let bus = trafficGroup?.userData.pick(raycaster);
   if (bus && terrainBlocks(bus.distance)) bus = null;
-  if (bus && (!hit || bus.distance < hit.distance)) {
+  if (bus?.kind === 'vehicle' && (!hit || bus.distance < hit.distance)) {
+    const VEHICLE = { car: '🚗 Osebno vozilo', van: '🚐 Lahko tovorno vozilo', medium: '🚚 Srednje tovorno vozilo', heavy: '🚛 Težko tovorno vozilo', trailer: '🚛 Tovornjak s prikolico', semi: '🚛 Vlačilec', moto: '🏍️ Motorno kolo' };
+    const n = v => Math.round(v).toLocaleString('sl-SI');
+    card.innerHTML = `<button type="button" class="card-close" aria-label="Zapri">×</button>
+      <strong>${VEHICLE[bus.cls] || 'Vozilo'}</strong>
+      <span>${escapeHtml(bus.label)} · smer ${escapeHtml(bus.toward)}</span>
+      <span>Štetje ${bus.year} (števec ${escapeHtml(bus.counter)}): povprečno ${n(bus.pldp)} vozil na dan</span>
+      <span>Ta ura po tipičnem dnevnem poteku: ~${n(bus.rate)} vozil/h v obe smeri</span>
+      <span>Vir: DRSI, Prometne obremenitve (OPSI, CC BY 4.0); posamezna vozila so simulirana</span>`;
+    card.querySelector('.card-close').addEventListener('click', () => { card.hidden = true; });
+    card.hidden = false;
+    return;
+  }
+  if (bus && bus.t && (!hit || bus.distance < hit.distance)) {
     const stops = bus.t.filter(p => p[3]).map(p => `${escapeHtml(p[3])} ${fmtTime(p[2])}`).join(' · ');
     card.innerHTML = `<button type="button" class="card-close" aria-label="Zapri">×</button>
       <strong>🚌 ${escapeHtml(bus.r || '')} ${escapeHtml(bus.n || '')}</strong>
