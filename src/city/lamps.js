@@ -1,4 +1,5 @@
-// Ulične svetilke: OSM jih za Črno nima, zato jih postavimo ob ceste v naseljih (blizu stavb).
+// Ulične svetilke: svetila javne razsvetljave iz zbirnega katastra GJI (GURS) s pravo višino droga.
+// Če jih v podatkih ni, jih postavimo ob ceste v naseljih (blizu stavb) kot ponazoritev.
 // Ponoči zasvetijo glave in na tleh se pokažejo mehki svetlobni krogi.
 import * as THREE from 'three';
 
@@ -34,7 +35,7 @@ function placeLamps(city) {
         if (taken.has(key) || !nearBuilding(x, y)) continue;
         if (!hasBuildingNear(city, x, y, NEAR)) continue;
         taken.add(key);
-        lamps.push([x, y]);
+        lamps.push([x, y, 5]);
       }
       carry = d - len; // ostanek razdalje do naslednje svetilke prenesemo na naslednji odsek
     }
@@ -53,7 +54,7 @@ function hasBuildingNear(city, x, y, radius) {
 }
 
 export function buildLamps(city, terrain, elev0) {
-  const lamps = placeLamps(city);
+  const lamps = city.lamps?.length ? city.lamps : placeLamps(city); // [x, y, višina droga]
   const group = new THREE.Group();
   group.name = 'lamps';
 
@@ -84,15 +85,16 @@ export function buildLamps(city, terrain, elev0) {
   const pools = new THREE.InstancedMesh(pool, poolMat, lamps.length);
   pools.renderOrder = 2;
 
-  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(1, 1, 1), p = new THREE.Vector3();
-  lamps.forEach(([x, y], i) => {
+  // geometrija je za 5 m drog: drog raztegnemo na pravo višino, glavo premaknemo na vrh, krog na tleh je pri nizkih svetilkah manjši
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3();
+  const up = new THREE.Vector3(0, 1, 0);
+  lamps.forEach(([x, y, pole = 5], i) => {
     const h = terrain.heightAt(x, y) - elev0;
-    q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), (i * 2.399) % (Math.PI * 2));
-    m.compose(p.set(x, h, -y), q, s);
-    poles.setMatrixAt(i, m);
-    heads.setMatrixAt(i, m);
-    m.compose(p.set(x, h + 0.35, -y), q, s);
-    pools.setMatrixAt(i, m);
+    q.setFromAxisAngle(up, (i * 2.399) % (Math.PI * 2));
+    poles.setMatrixAt(i, m.compose(p.set(x, h, -y), q, s.set(1, pole / 5, 1)));
+    heads.setMatrixAt(i, m.compose(p.set(x, h + pole - 5, -y), q, s.set(1, 1, 1)));
+    const r = THREE.MathUtils.clamp(pole / 5, 0.55, 1.2);
+    pools.setMatrixAt(i, m.compose(p.set(x, h + 0.35, -y), q, s.set(r, 1, r)));
   });
   for (const mesh of [poles, heads, pools]) { mesh.instanceMatrix.needsUpdate = true; mesh.computeBoundingSphere(); }
   poles.castShadow = true;

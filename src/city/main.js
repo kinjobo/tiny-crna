@@ -12,6 +12,8 @@ import { createLabels } from './labels.js';
 import { buildAerialways } from './aerialways.js';
 import { buildTraffic, fmtTime } from './traffic.js';
 import { createPrecipitation, addSnowCover, precipFromCode } from './precip.js';
+import { buildStructures } from './structures.js';
+import { buildRocks } from './rocks.js';
 
 const LAT = 46.4706, LON = 14.8505;
 const $ = id => document.getElementById(id);
@@ -77,9 +79,23 @@ async function load() {
     return null;
   })();
   city = await (await fetch('/city/city.json')).json();
-  const bin = async (file, Type) => new Type(await (await fetch(`/city/${file}`)).arrayBuffer());
-  const [terrainRaw, coverRaw, treesRaw] = await Promise.all([
-    bin(city.terrain.file, Uint16Array), bin(city.cover.file, Uint8Array), bin(city.trees.file, Int16Array)
+  // binarni sloj s preverjeno velikostjo (strežnik za manjkajočo datoteko lahko vrne kar index.html)
+  const bin = async (file, Type, bytes) => {
+    const r = await fetch(`/city/${file}`);
+    if (!r.ok) throw new Error(`${file}: HTTP ${r.status}`);
+    const buf = await r.arrayBuffer();
+    if (buf.byteLength !== bytes) throw new Error(`${file}: ${buf.byteLength} B namesto ${bytes} B`);
+    return new Type(buf);
+  };
+  // neobvezni sloji (skalovje, poseke, skale): brez njih se maketa vseeno naloži
+  const optional = (file, Type, bytes) => file ? bin(file, Type, bytes).catch(e => { console.warn(e.message); return null; }) : null;
+  const cells = city.cover.w * city.cover.h;
+  const [terrainRaw, coverRaw, treesRaw, rockRaw, clearRaw, rocksRaw] = await Promise.all([
+    bin(city.terrain.file, Uint16Array, city.terrain.w * city.terrain.h * 2), bin(city.cover.file, Uint8Array, cells),
+    bin(city.trees.file, Int16Array, city.trees.count * 12),
+    optional(city.cover.rock, Uint8Array, cells),
+    optional(city.cover.clear, Uint8Array, cells),
+    optional(city.rocks?.file, Int16Array, (city.rocks?.count ?? 0) * 8)
   ]);
   elev0 = city.terrain.zmin;
 
@@ -87,6 +103,8 @@ async function load() {
   await frame();
   terrain = new Terrain(city.terrain, terrainRaw, elev0);
   city.coverData = coverRaw;
+  city.rockData = rockRaw;
+  city.clearData = clearRaw;
   const ground = createGroundTexture(city, Math.min(4096, renderer.capabilities.maxTextureSize));
   ground.texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
   const terrainMesh = terrain.createMesh(ground.texture, ground.bounds);
@@ -98,12 +116,18 @@ async function load() {
   buildingsMesh = buildBuildings(city, terrain, elev0);
   addSnowCover(buildingsMesh.material, uSnow, 'buildings');
   scene.add(buildingsMesh);
+  const structures = buildStructures(city, terrain, elev0);
+  for (const m of new Set(structures.children.map(c => c.material))) addSnowCover(m, uSnow, `structures-${m.uuid}`);
+  scene.add(structures);
 
   stage(`Sadimo ${city.trees.count.toLocaleString('sl-SI')} dreves…`, 0.75);
   await frame();
   treesGroup = buildTrees(treesRaw, city.trees.count, terrain, elev0);
   for (const m of new Set(treesGroup.children.map(c => c.material))) addSnowCover(m, uSnow, `trees-${m.uuid}`, { lo: 0.15, hi: 0.6 });
   scene.add(treesGroup);
+  const rocksGroup = buildRocks(rocksRaw, terrain, elev0);
+  for (const m of new Set(rocksGroup.children.map(c => c.material))) addSnowCover(m, uSnow, 'rocks', { lo: 0.3, hi: 0.7 });
+  scene.add(rocksGroup);
   lampsGroup = buildLamps(city, terrain, elev0);
   scene.add(lampsGroup);
   aerialGroup = buildAerialways(city, terrain, elev0);
@@ -277,7 +301,8 @@ canvas.addEventListener('pointerup', e => {
   const rows = [
     b.name && `<strong>${escapeHtml(b.name)}</strong>`,
     b.addr && `<span>${escapeHtml(b.addr)}</span>`,
-    `<span>Streha: ${ROOF[b.roof.t] || b.roof.t}${b.roof.src === 'osm' ? ' (ocena, brez lidarja)' : ' · iz lidarja'}</span>`,
+    (b.year || b.levels) && `<span>${[b.year && `Zgrajena ${b.year}`, b.levels && `etaž: ${b.levels}`].filter(Boolean).join(' · ')}</span>`,
+    `<span>Streha: ${ROOF[b.roof.t] || b.roof.t}${b.roof.src === 'kn' ? ' (ocena iz katastra stavb)' : b.roof.src === 'osm' ? ' (ocena, brez lidarja)' : ' · iz lidarja'}</span>`,
     `<span>Višina kapi: ${b.eave.toFixed(1)} m${b.roof.t !== 'flat' ? `, sleme do ~${top.toFixed(1)} m` : ''}</span>`
   ].filter(Boolean);
   card.innerHTML = `<button type="button" class="card-close" aria-label="Zapri">×</button>${rows.join('')}`;
@@ -325,8 +350,11 @@ renderer.setAnimationLoop(time => {
   const sw = sceneWeather();
   precip.userData.update(time / 1000, camera, controls.target, sw, Math.max(0.15, dayLight), dt);
   uSnow.value += (sw.cover - uSnow.value) * Math.min(1, dt * 0.5);
-  if (sw.storm && Math.random() < dt * 0.12) flash = 1;
-  if (flash > 0) { flash = Math.max(0, flash - dt * 6); hemi.intensity = hemiBase + flash * 2.5; }
+  if (!sw.storm) { flash = 0; hemi.intensity = hemiBase; }
+  else {
+    if (Math.random() < dt * 0.12) flash = 1;
+    if (flash > 0) { flash = Math.max(0, flash - dt * 6); hemi.intensity = hemiBase + flash * 2.5; }
+  }
   if (trafficGroup) {
     const d = sceneDate(), f = ljFields(d);
     const today = new Date(Date.UTC(f.year, f.month - 1, f.day)), prev = new Date(today.getTime() - 86400000);

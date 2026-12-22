@@ -58,6 +58,9 @@ function collect(city) {
     const [x, y] = pointAlong(pts, 0.5);
     add(name, 'street', 40, x, y, 3, 1400);
   }
+  // markirane poti
+  const TRAIL_ICON = { hike: '🥾', mtb: '🚵', ferrata: '🧗' };
+  for (const t of city.trails?.labels || []) add(t.n, `trail lbl-trail-${t.k}`, 30, t.p[0], t.p[1], 3, 2200, TRAIL_ICON[t.k]);
   // reke in potoki
   const water = new Map();
   for (const w of city.osm.waterways) {

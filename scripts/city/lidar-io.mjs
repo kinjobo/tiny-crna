@@ -23,7 +23,8 @@ export function headerOf(file) {
   return readLasHeader(buf);
 }
 
-// onPoint(x, y, z, cls) za vsako točko; vrne število točk
+// onPoint(x, y, z, cls, odboj, odbojev) za vsako točko; vrne število točk
+// (odboj: zaporedna številka odboja impulza, odbojev: število odbojev impulza)
 export async function forEachPoint(file, onPoint) {
   const lazPerf = await getLazPerf();
   const buf = readFileSync(file);
@@ -46,11 +47,14 @@ export async function forEachPoint(file, onPoint) {
     for (let n = 0; n < count; n++) {
       laszip.getPoint(pointPtr);
       if (lazPerf.HEAPU8.buffer !== heap) { heap = lazPerf.HEAPU8.buffer; view = new DataView(heap); }
+      const rb = view.getUint8(pointPtr + 14);
       onPoint(
         view.getInt32(pointPtr, true) * sx + ox,
         view.getInt32(pointPtr + 4, true) * sy + oy,
         view.getInt32(pointPtr + 8, true) * sz + oz,
-        view.getUint8(pointPtr + classOffset) & classMask
+        view.getUint8(pointPtr + classOffset) & classMask,
+        format >= 6 ? rb & 0x0f : rb & 0x07,
+        format >= 6 ? rb >> 4 : (rb >> 3) & 0x07
       );
     }
     return count;

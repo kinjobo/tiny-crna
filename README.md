@@ -57,18 +57,34 @@ Podatki za maketo so v `public/city/` (že pripravljeni). Ponovno jih zgradiš t
 
 ```sh
 npm run lidar:buildings   # prenese ARSO lidar (LAZ) in OSM v .lidar-cache/
+npm run city:gurs         # kataster stavb in zbirni kataster GJI za občino (GURS) v .lidar-cache/gurs/
+npm run city:ortho        # ortofoto DOF 2023 (GURS, GeoHub-SI): vrste tal po 2 m celicah v .lidar-cache/derived/
 npm run city:extract      # en prehod čez lidar: tla, krošnje, točke stavb (~10–15 min)
 npm run city:build        # teren, drevesa, strehe, OSM -> public/city/*.json|bin
 npm run city:buses        # vozni red (GTFS) -> public/city/buses.json
 ```
 
+- **Stavbe**: obrisi, število etaž, leto izgradnje in višine so iz katastra stavb GURS (Javni geodetski
+  podatki, [JGP](https://ipi.eprostor.gov.si/jgp/), CC BY 4.0; uporabljen je nadzemni tloris). Ime,
+  naslov in namembnost se prevzamejo iz OSM, kjer se obrisa ujemata. Stavba, ki je v OSM, v katastru
+  pa ne, ostane le, če jo potrdi lidar. Podatkov o lastnikih skripta ne bere.
 - **Strehe**: za vsako stavbo se lidarskim točkam (razred 6, pri stolpih tudi 0/1/5) robustno
   prilagodijo predloge ravna, enokapnica, dvokapnica in štirikapnica; zvoniki in dimniki so ločeni deli.
+  Stavbe, zgrajene po letu 2014 (lidar jih še ne pozna), dobijo dvokapnico iz katastrskih višin in etaž.
 - **Drevesa**: lokalni maksimumi v modelu višine krošenj (1 m), iglavci/listavci po obliki krošnje.
+  Lidar je iz let 2014–15, zato se drevesa preverijo na ortofotu DOF 2023 (posnetki 2021–2023): drevo,
+  ki ga ortofoto ne kaže več (posek, nova gradnja), se odstrani, tla pod njim dobijo barvo trave ali prsti.
+- **Skalovje**: strma pobočja (nad 40–55°) in sive površine z ortofota na pobočjih nad 25–35° (skalni
+  izdanki, melišča) so na tleh obarvane sivo; na najbolj skalnatih mestih stojijo nizkopoligonske skale.
+- **Markirane poti**: planinske in gorskokolesarske poti ter ferate iz relacij OSM (`route=hiking|foot|mtb`)
+  in poti z oznako `mtb:scale`; planinske rdeče črtkano, gorskokolesarske vijolično, ferate pikčasto.
+- **Ročni popravki** (`scripts/city/corrections.mjs`): manjši objekti, ki jih ni v katastru ne v lidarju
+  (nadstreški, rastlinjaki), z obrisi, odčitanimi z ortofota.
 - **Avtobusi**: nacionalni vozni red IJPP v formatu GTFS (DUJPP, objavljen na [NAP](https://www.nap.si),
   licenca CC BY-SA 4.0). Položaj avtobusa je izračunan iz voznega reda (ni sprotnega sledenja); vozijo
   po cesti iz OSM. Avtomobili so simulirani (podatkov o sprotnem prometu za Črno ni).
-- **Ulične svetilke**: OSM jih za Črno nima, zato so postavljene ob ceste v naseljih (ponazoritev).
+- **Ulične svetilke**: svetila javne razsvetljave iz zbirnega katastra gospodarske javne infrastrukture
+  (GURS, JGP, CC BY 4.0; vrsta objekta 2111 »Svetilo«) na izmerjenih položajih s pravo višino droga.
 
 Parametri URL za preizkušanje: `?t=HH:MM` (ura, nato teče naprej) in `?c=x,y[,razdalja]`
 (začetni pogled v lokalnih metrih okoli središča Črne).

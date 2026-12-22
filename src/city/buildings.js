@@ -73,9 +73,11 @@ export function buildBuildings(city, terrain, elev0) {
     const base = (Number.isFinite(b.z0) ? b.z0 : terrMin) - elev0;
     const sink = Math.max(1, base - (terrMin - elev0) + 1);
     let top = -Infinity;
-    const seed = hash(b.id);
+    // deli stopničaste stavbe (parent) imajo barve matične stavbe
+    const cid = b.parent ?? b.id;
+    const seed = hash(cid);
     const wallRgb = color.set(b.color?.wall || WALL_COLORS[Math.floor(seed * WALL_COLORS.length)]).clone();
-    const roofRgb = new THREE.Color(b.color?.roof || ROOF_COLORS[Math.floor(hash(b.id + 7) * ROOF_COLORS.length)]);
+    const roofRgb = new THREE.Color(b.color?.roof || ROOF_COLORS[Math.floor(hash(cid + 7) * ROOF_COLORS.length)]);
     const planes = b.roof.p;
     const S = (x, y, h) => [x + ax, base + h, -(y + ay)];
 

@@ -149,7 +149,8 @@ function distToRing(x, y, ring) {
 }
 
 // pts: [x, y, z, cls] (x, y relativno na sidro), ring: obris relativno na sidro, g: tla stavbe
-export function fitRoof(ring, pts, g, { towerLike = false } = {}) {
+// span: razpon tal pod obrisom (stavba v pobočju ima lahko vrh visoko nad najnižjimi tlemi)
+export function fitRoof(ring, pts, g, { towerLike = false, span = 0 } = {}) {
   const frame = minAreaRect(ring);
   const CELL = 0.5;
   const cells = new Map(), extraCells = new Map();
@@ -190,6 +191,12 @@ export function fitRoof(ring, pts, g, { towerLike = false } = {}) {
   const flatSc = score([[0, 0, median(usable.map(p => p[2]))]], usable);
   const keep = model.t !== 'flat' && model.sc.within >= 0.3 && model.sc.huber < flatSc.huber * 0.85;
   if (model.sc.within < 0.55 && !keep) model = { t: 'flat', planes: [[0, 0, quantile(samples.map(s => s[2]), 0.6)]], sc: { within: 0 } };
+  // v strmem pobočju (terasaste stavbe) bi ravna streha zakopala gornjo stran: poševna ravnina v poljubni smeri
+  if (span >= 8 && model.t === 'flat') {
+    const sol = robustLS(usable.map(([u, v]) => [u, v, 1]), usable.map(p => p[2]));
+    const sc = sol && score([sol], usable);
+    if (sc && Math.hypot(sol[0], sol[1]) <= 1.5 && sc.huber < flatSc.huber * 0.85) model = { t: 'shed', planes: [sol], sc };
+  }
   let planes = model.planes.map(p => toXY(frame, p));
   // streha ne sme biti nižja od 2,4 m nad tlemi
   planes = planes.map(([a, b, c]) => [a, b, c]);
@@ -226,6 +233,199 @@ export function fitRoof(ring, pts, g, { towerLike = false } = {}) {
   }
   const finalEave = Math.min(...ring.map(([x, y]) => hAt(x, y)));
   const finalTop = Math.max(...ring.map(([x, y]) => hAt(x, y)), ...samples.map(([u, v]) => hAt(frame.cx + u * frame.c - v * frame.s, frame.cy + u * frame.s + v * frame.c)));
-  if (!(finalTop < 45) || finalTop - finalEave > 20) return null; // nesmiselna prilagoditev
+  if (!(finalTop < 45 + span) || finalTop - finalEave > 20 + span) return null; // nesmiselna prilagoditev
   return { t: model.t, planes, eave: Math.max(2.4, finalEave), within: model.sc.within, coverage, parts, dbg };
+}
+
+// Streha iz katastra stavb, kadar lidar stavbe ne pozna (novogradnja) ali prilagoditev ne uspe.
+// Vrh: H2 (nadmorska višina najvišje točke) nad tlemi g; z lidarskimi vrhovi se ujema na ~1 m
+// (mediana −0,6 m). Brez H2 vrh iz števila etaž. Dvokapnica vzdolž dolge osi z naklonom 35°
+// (mediana dvokapnic iz lidarja), H1 je v katastru redko izpolnjen.
+export function cadastreRoof(ring, { floors, h2 } = {}, g = NaN, span = 0) {
+  let top = h2 - g;
+  if (!(top >= 2.5 && top <= 45 + span)) top = (floors || 2) * 2.9 + 1.5;
+  const frame = minAreaRect(ring);
+  const eave = Math.max(2.4, top - Math.min(0.71 * frame.W, 0.45 * top));
+  if (top - eave < 0.8 || frame.W < 2) return { t: 'flat', planes: [[0, 0, top]], eave: top };
+  const k = (top - eave) / frame.W;
+  return { t: 'gable', planes: [toXY(frame, [0, -k, top]), toXY(frame, [0, k, top])], eave };
+}
+
+// --- stopničasta streha ---------------------------------------------------------------------------
+// Velike stavbe iz več ravnih delov različnih višin (tovarniške hale, terase v pobočju): ena streha
+// jih ne opiše. Višine v 2 m mreži (poravnani s stranicami stavbe) razdelimo na ravni (Otsu), stavba
+// dobi ravno streho na najnižji ravni, vsaka višja raven pa ravni blok z obrisom iz mreže.
+// Vrne { base, parts: [{ fp, h }] } ali null, če stavba nima vsaj dveh izrazitih ravni.
+function otsu(vals) { // vals urejene naraščajoče
+  const n = vals.length, pre = new Float64Array(n + 1);
+  for (let i = 0; i < n; i++) pre[i + 1] = pre[i] + vals[i];
+  let best = null;
+  for (let k = 1; k < n; k++) {
+    if (vals[k] - vals[k - 1] < 1e-6) continue;
+    const m1 = pre[k] / k, m2 = (pre[n] - pre[k]) / (n - k), s = k * (n - k) * (m1 - m2) ** 2;
+    if (!best || s > best.s) best = { s, k, t: (vals[k - 1] + vals[k]) / 2, m1, m2 };
+  }
+  return best;
+}
+function levelBreaks(vals, minN, depth = 0) {
+  if (depth > 2 || vals.length < 2 * minN) return [];
+  const b = otsu(vals);
+  if (!b || b.k < minN || vals.length - b.k < minN || b.m2 - b.m1 < 4) return [];
+  return [...levelBreaks(vals.slice(0, b.k), minN, depth + 1), b.t, ...levelBreaks(vals.slice(b.k), minN, depth + 1)];
+}
+function inRing(x, y, ring) {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i], [xj, yj] = ring[j];
+    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+// Douglas–Peucker za odprto črto
+function simplify(pts, tol) {
+  if (pts.length < 3) return pts;
+  const [a, b] = [pts[0], pts.at(-1)];
+  const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1;
+  let far = 0, idx = 0;
+  for (let i = 1; i < pts.length - 1; i++) {
+    const d = Math.abs((pts[i][0] - a[0]) * dy - (pts[i][1] - a[1]) * dx) / l;
+    if (d > far) { far = d; idx = i; }
+  }
+  if (far <= tol) return [a, b];
+  return [...simplify(pts.slice(0, idx + 1), tol).slice(0, -1), ...simplify(pts.slice(idx), tol)];
+}
+
+export function steppedRoof(ring, pts, g) {
+  const frame = minAreaRect(ring), C = 2;
+  const nu = Math.max(1, Math.ceil(2 * frame.L / C)), nv = Math.max(1, Math.ceil(2 * frame.W / C));
+  const u0 = -frame.L, v0 = -frame.W;
+  const uvToXY = (u, v) => [frame.cx + u * frame.c - v * frame.s, frame.cy + u * frame.s + v * frame.c];
+  const inside = new Uint8Array(nu * nv);
+  for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) {
+    const [x, y] = uvToXY(u0 + (i + 0.5) * C, v0 + (j + 0.5) * C);
+    inside[j * nu + i] = inRing(x, y, ring) ? 1 : 0;
+  }
+  // mediana višine nad tlemi na celico (strešne točke: razred 6 in nerazvrščene)
+  const zs = Array.from({ length: nu * nv }, () => []);
+  for (let k = 0; k < pts.length; k += 4) {
+    const cls = pts[k + 3];
+    if (!(cls === 6 || cls <= 1)) continue;
+    const x = pts[k] - frame.cx, y = pts[k + 1] - frame.cy;
+    const i = Math.floor((x * frame.c + y * frame.s - u0) / C), j = Math.floor((-x * frame.s + y * frame.c - v0) / C);
+    if (i >= 0 && j >= 0 && i < nu && j < nv && inside[j * nu + i]) zs[j * nu + i].push(pts[k + 2] - g);
+  }
+  let h = zs.map(a => (a.length >= 2 ? median(a) : NaN));
+  // prazne celice v obrisu dobijo mediano znanih sosedov (dva prehoda)
+  for (let pass = 0; pass < 2; pass++) {
+    const next = h.slice();
+    for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) {
+      const k = j * nu + i;
+      if (!inside[k] || Number.isFinite(h[k])) continue;
+      const nb = [];
+      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+        const ii = i + di, jj = j + dj;
+        if (ii >= 0 && jj >= 0 && ii < nu && jj < nv && Number.isFinite(h[jj * nu + ii])) nb.push(h[jj * nu + ii]);
+      }
+      if (nb.length >= 3) next[k] = median(nb);
+    }
+    h = next;
+  }
+  const vals = [];
+  for (let k = 0; k < h.length; k++) if (inside[k] && h[k] > 2) vals.push(h[k]);
+  vals.sort((a, b) => a - b);
+  const breaks = levelBreaks(vals, Math.max(10, Math.round(vals.length * 0.06)));
+  if (!breaks.length) return null;
+  const band = v => { let b = 0; while (b < breaks.length && v >= breaks[b]) b++; return b; };
+  const base = Math.max(2.4, median(vals.filter(v => band(v) === 0)));
+
+  // morfologija na mreži (8-sosedstvo); celice zunaj obrisa (in mreže) nanjo ne vplivajo, sicer bi
+  // erozija odrezala rob višjega dela, ki sega do stene stavbe
+  const morph = (m, erode) => {
+    const out = new Uint8Array(m.length);
+    for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) {
+      let all = 1, any = 0;
+      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+        const ii = i + di, jj = j + dj;
+        if (ii < 0 || jj < 0 || ii >= nu || jj >= nv || !inside[jj * nu + ii]) continue;
+        const v = m[jj * nu + ii];
+        all &= v; any |= v;
+      }
+      out[j * nu + i] = erode ? all : any;
+    }
+    return out;
+  };
+  const parts = [];
+  breaks.forEach((t, li) => {
+    let m = new Uint8Array(nu * nv);
+    for (let k = 0; k < m.length; k++) m[k] = inside[k] && h[k] >= t ? 1 : 0;
+    m = morph(morph(m, false), true); // zapiranje: zapolni drobne vrzeli
+    m = morph(morph(m, true), false); // odpiranje: odstrani drobce in tanke izrastke
+    for (let k = 0; k < m.length; k++) m[k] &= inside[k];
+    // povezane skupine (4-sosedstvo)
+    const comp = new Int32Array(nu * nv).fill(-1);
+    let nc = 0;
+    for (let s = 0; s < m.length; s++) {
+      if (!m[s] || comp[s] >= 0) continue;
+      const cells = [s]; comp[s] = nc;
+      for (let q = 0; q < cells.length; q++) {
+        const c = cells[q], i = c % nu, j = (c / nu) | 0;
+        for (const [ii, jj] of [[i + 1, j], [i - 1, j], [i, j + 1], [i, j - 1]]) {
+          if (ii < 0 || jj < 0 || ii >= nu || jj >= nv) continue;
+          const k = jj * nu + ii;
+          if (m[k] && comp[k] < 0) { comp[k] = nc; cells.push(k); }
+        }
+      }
+      nc++;
+      if (cells.length * C * C < 40) continue;
+      // robovi skupine kot usmerjene stranice (skupina na levi), sestavimo v zanke, vzamemo največjo
+      const key = (i, j) => j * (nu + 1) + i;
+      const edges = new Map();
+      const add = (a, b) => { if (!edges.has(a)) edges.set(a, []); edges.get(a).push(b); };
+      const isC = (i, j) => i >= 0 && j >= 0 && i < nu && j < nv && comp[j * nu + i] === comp[s];
+      for (const c of cells) {
+        const i = c % nu, j = (c / nu) | 0;
+        if (!isC(i, j - 1)) add(key(i, j), key(i + 1, j));
+        if (!isC(i + 1, j)) add(key(i + 1, j), key(i + 1, j + 1));
+        if (!isC(i, j + 1)) add(key(i + 1, j + 1), key(i, j + 1));
+        if (!isC(i - 1, j)) add(key(i, j + 1), key(i, j));
+      }
+      let best = null;
+      for (const start of [...edges.keys()]) {
+        while (edges.get(start)?.length) {
+          const loop = [start];
+          let cur = edges.get(start).pop();
+          while (cur !== start && edges.get(cur)?.length) { loop.push(cur); cur = edges.get(cur).pop(); }
+          if (cur === start && (!best || loop.length > best.length)) best = loop;
+        }
+      }
+      if (!best) continue;
+      // oglišča zanke (u, v); odstranimo vmesna na ravnih odsekih in poenostavimo
+      let poly = best.map(k => [u0 + (k % (nu + 1)) * C, v0 + Math.floor(k / (nu + 1)) * C]);
+      poly = poly.filter((p, i) => { const a = poly[(i - 1 + poly.length) % poly.length], b = poly[(i + 1) % poly.length]; return (p[0] - a[0]) * (b[1] - p[1]) - (p[1] - a[1]) * (b[0] - p[0]) !== 0; });
+      if (poly.length < 3) continue;
+      const far = poly.reduce((bi, p, i) => (Math.hypot(p[0] - poly[0][0], p[1] - poly[0][1]) > Math.hypot(poly[bi][0] - poly[0][0], poly[bi][1] - poly[0][1]) ? i : bi), 0);
+      poly = [...simplify(poly.slice(0, far + 1), 1.2).slice(0, -1), ...simplify([...poly.slice(far), poly[0]], 1.2).slice(0, -1)];
+      if (poly.length < 3) continue;
+      // v (x, y); oglišča zunaj obrisa stavbe pripnemo na najbližjo stranico obrisa
+      const fp = poly.map(([u, v]) => {
+        const [x, y] = uvToXY(u, v);
+        if (inRing(x, y, ring)) return [x, y];
+        let bestP = [x, y], bd = Infinity;
+        for (let a = 0; a < ring.length; a++) {
+          const [x1, y1] = ring[a], [x2, y2] = ring[(a + 1) % ring.length];
+          const dx = x2 - x1, dy = y2 - y1, l2 = dx * dx + dy * dy || 1;
+          const t = Math.max(0, Math.min(1, ((x - x1) * dx + (y - y1) * dy) / l2));
+          const px = x1 + t * dx, py = y1 + t * dy, d = Math.hypot(px - x, py - y);
+          if (d < bd) { bd = d; bestP = [px, py]; }
+        }
+        return bestP;
+      });
+      // višina bloka: mediana celic te ravni v skupini
+      const own = cells.map(c => h[c]).filter(v => band(v) === li + 1);
+      parts.push({ fp, h: median(own.length >= 3 ? own : cells.map(c => h[c]).filter(Number.isFinite)), area: cells.length * C * C });
+    }
+  });
+  if (!parts.length) return null;
+  parts.sort((a, b) => b.area - a.area);
+  return { base, parts: parts.slice(0, 9).filter(p => p.h > base + 1.5) };
 }

@@ -47,21 +47,45 @@ export function createGroundTexture(city, maxSize = 4096) {
     ctx.fill('evenodd');
   }
 
-  // Lidarske krošnje: pod drevesi je tla temnejša in bolj zelena
-  if (city.coverData) {
+  // rastri na mreži krošenj (city.cover) razpotegnjeni čez celo območje
+  const drawRaster = fill => {
     const { w, h, res, x0: cx0, y0: cy0 } = city.cover;
     const img = new ImageData(w, h);
-    for (let i = 0; i < w * h; i++) {
-      const c = city.coverData[i];
-      img.data[i * 4] = 92; img.data[i * 4 + 1] = 128; img.data[i * 4 + 2] = 76;
-      img.data[i * 4 + 3] = c > 2 ? Math.min(200, 80 + c * 6) : 0;
-    }
+    for (let i = 0; i < w * h; i++) fill(i, img.data);
     const small = document.createElement('canvas');
     small.width = w; small.height = h;
     small.getContext('2d').putImageData(img, 0, 0);
     const [u, v] = px(cx0, cy0);
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(small, u, v, w * res * scale, h * res * scale);
+  };
+  // Poseke in odstranjena drevesa (ortofoto 2023): trava ali prst namesto gozdnih tal
+  const clear = city.clearData;
+  if (clear) {
+    drawRaster((i, d) => {
+      const v = clear[i];
+      if (!v) return;
+      const s = (v - 1) / 254;
+      d[i * 4] = 185 - 4 * s; d[i * 4 + 1] = 211 - 51 * s; d[i * 4 + 2] = 145 - 24 * s; d[i * 4 + 3] = 215;
+    });
+  }
+  const rock = city.rockData;
+  // Skalovje na strminah (pečine, skalnat gozd): lisasto sivo, svetlost niha od celice do celice
+  if (rock) {
+    drawRaster((i, d) => {
+      const n = ((Math.imul(i, 2654435761) >>> 0) % 1000) / 1000; // stalen šum
+      const l = 0.86 + 0.24 * n;
+      d[i * 4] = Math.min(255, 176 * l); d[i * 4 + 1] = Math.min(255, 171 * l); d[i * 4 + 2] = Math.min(255, 160 * l);
+      d[i * 4 + 3] = Math.min(235, rock[i] * 1.15);
+    });
+  }
+  // Lidarske krošnje: pod drevesi je tla temnejša in bolj zelena (na skalovju manj, da skala pokuka med drevesi)
+  if (city.coverData) {
+    drawRaster((i, d) => {
+      const c = city.coverData[i];
+      d[i * 4] = 92; d[i * 4 + 1] = 128; d[i * 4 + 2] = 76;
+      d[i * 4 + 3] = c > 2 ? Math.min(200, 80 + c * 6) * (1 - 0.6 * (rock ? rock[i] / 255 : 0)) : 0;
+    });
   }
 
   ctx.lineCap = 'round';
@@ -89,6 +113,23 @@ export function createGroundTexture(city, maxSize = 4096) {
     if (r.w < 2) ctx.setLineDash([3 * scale, 2 * scale]); else ctx.setLineDash([]);
     ctx.stroke();
   }
+  ctx.setLineDash([]);
+
+  // Markirane poti (OSM): gorskokolesarske vijolično, planinske rdeče črtkano, ferate temno rdeče s pikami.
+  // Vse na beli podlagi, da se ločijo od gozda in cest.
+  const trails = city.trails?.lines || [];
+  const strokeTrails = (k, color, width, dash) => {
+    ctx.beginPath();
+    for (const t of trails) if (t.k === k) pathOf(t.pts);
+    ctx.setLineDash(dash.map(d => d * scale));
+    ctx.strokeStyle = color;
+    ctx.lineWidth = Math.max(1, width * scale);
+    ctx.stroke();
+  };
+  for (const k of ['mtb', 'hike', 'ferrata']) strokeTrails(k, 'rgba(255,255,255,0.8)', 4, []);
+  strokeTrails('mtb', '#8e3fbf', 2.4, []);
+  strokeTrails('hike', '#d4252b', 2.2, [7, 5]);
+  strokeTrails('ferrata', '#6e1414', 2.6, [2, 2.5]);
   ctx.setLineDash([]);
 
   const texture = new THREE.CanvasTexture(canvas);

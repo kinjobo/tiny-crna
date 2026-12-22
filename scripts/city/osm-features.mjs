@@ -110,3 +110,73 @@ export function buildingMeta(e) {
 }
 
 export { toLocal };
+
+// Markirane poti: relacije planinskih in gorskokolesarskih poti (osm-routes.json), zavarovane plezalne
+// poti (via_ferrata) in steze z oznako mtb:scale. Vsak odsek (OSM pot) je za vsako vrsto zapisan enkrat,
+// da se črtkanje prekrivajočih se relacij ne zlije. Geometrija je obrezana na območje: manjkajoče točke
+// (null) razdelijo odsek na več delov.
+const runsOf = geometry => {
+  const runs = [];
+  let run = [];
+  for (const p of geometry || []) {
+    if (p) { run.push(toLocal(p.lon, p.lat)); continue; }
+    if (run.length > 1) runs.push(run);
+    run = [];
+  }
+  if (run.length > 1) runs.push(run);
+  return runs.filter(pts => pts.some(inArea));
+};
+const lengthOf = pts => pts.reduce((s, p, i) => i ? s + Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]) : 0, 0);
+const pointAt = (pts, frac) => {
+  let rest = lengthOf(pts) * frac;
+  for (let i = 1; i < pts.length; i++) {
+    const l = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+    if (rest <= l) { const t = l ? rest / l : 0; return [r1(pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * t), r1(pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * t)]; }
+    rest -= l;
+  }
+  return pts.at(-1);
+};
+// kratko ime za napis: brez številke spredaj, predolga imena skrajšana na oznako (ref)
+const shortName = t => {
+  const name = (t.name || '').replace(/^\d+\s*~\s*/, '').trim();
+  if (name && name.length <= 40) return name;
+  return t.ref || (name ? `${name.slice(0, 38)}…` : null);
+};
+
+export function trailFeatures(routes, osm) {
+  const lines = [], done = new Set(), onRun = new Map(); // odsek (id poti:del) -> { pts, napisi na njem }
+  const add = (k, id, geometry) => {
+    const key = `${k}:${id}`;
+    if (done.has(key)) return;
+    done.add(key);
+    for (const pts of runsOf(geometry)) lines.push({ k, pts });
+  };
+  for (const r of routes.elements) {
+    if (r.type !== 'relation' || !r.tags) continue;
+    const k = r.tags.route === 'mtb' ? 'mtb' : /ferat/i.test(r.tags.name || '') ? 'ferrata' : 'hike';
+    let best = null, bestKey = null, bestLen = 0;
+    for (const m of r.members) {
+      if (m.type !== 'way' || !m.geometry) continue;
+      add(k, m.ref, m.geometry);
+      runsOf(m.geometry).forEach((pts, i) => {
+        const len = lengthOf(pts);
+        if (len > bestLen) { best = pts; bestKey = `${m.ref}:${i}`; bestLen = len; }
+      });
+    }
+    const n = shortName(r.tags);
+    if (!n || !best || bestLen <= 120) continue;
+    if (!onRun.has(bestKey)) onRun.set(bestKey, { pts: best, list: [] });
+    const { list } = onRun.get(bestKey);
+    if (!list.some(l => l.n === n)) list.push({ k, n });
+  }
+  // več relacij na istem najdaljšem odseku: napise razporedimo vzdolž njega
+  const labels = [];
+  for (const { pts, list } of onRun.values()) list.forEach((l, i) => labels.push({ ...l, p: pointAt(pts, (i + 1) / (list.length + 1)) }));
+  for (const e of osm.elements) {
+    const t = e.tags || {};
+    if (e.type !== 'way') continue;
+    if (t.highway === 'via_ferrata') add('ferrata', e.id, e.geometry);
+    else if (t['mtb:scale'] !== undefined && /^(path|track|bridleway)$/.test(t.highway)) add('mtb', e.id, e.geometry);
+  }
+  return { lines, labels };
+}
