@@ -12,7 +12,7 @@ export function initWeather(onState) {
   let hasData = false;
   const refresh = async () => {
   try {
-    const params = new URLSearchParams({ latitude: '46.4706', longitude: '14.8505', current: 'temperature_2m,weather_code,cloud_cover,wind_speed_10m', timezone: 'Europe/Ljubljana' });
+    const params = new URLSearchParams({ latitude: '46.4706', longitude: '14.8505', current: 'temperature_2m,weather_code,cloud_cover,wind_speed_10m,snow_depth', timezone: 'Europe/Ljubljana' });
     const response = await fetch(`https://api.open-meteo.com/v1/forecast?${params}`);
     if (!response.ok) throw new Error(String(response.status));
     const { current } = await response.json();
@@ -23,7 +23,7 @@ export function initWeather(onState) {
     const code = current.weather_code;
     hasData = true;
     setTimeout(refresh, 15 * 60 * 1000); // osvežimo vsakih 15 minut
-    onState({ cloud: (current.cloud_cover ?? 30) / 100, fog: code === 45 || code === 48 ? 0.8 : code >= 61 ? 0.35 : 0, code });
+    onState({ cloud: (current.cloud_cover ?? 30) / 100, fog: code === 45 || code === 48 ? 0.8 : code >= 61 ? 0.35 : 0, code, temp: current.temperature_2m, wind: current.wind_speed_10m, snowDepth: current.snow_depth ?? 0 });
   } catch {
     // ob napaki obdržimo zadnje stanje in poskusimo znova čez 2 minuti
     if (!hasData) document.getElementById('weather-text').textContent = 'Vremena ni mogoče naložiti';

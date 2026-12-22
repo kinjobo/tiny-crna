@@ -11,6 +11,7 @@ import { buildLamps } from './lamps.js';
 import { createLabels } from './labels.js';
 import { buildAerialways } from './aerialways.js';
 import { buildTraffic, fmtTime } from './traffic.js';
+import { createPrecipitation, addSnowCover, precipFromCode } from './precip.js';
 
 const LAT = 46.4706, LON = 14.8505;
 const $ = id => document.getElementById(id);
@@ -88,16 +89,20 @@ async function load() {
   city.coverData = coverRaw;
   const ground = createGroundTexture(city, Math.min(4096, renderer.capabilities.maxTextureSize));
   ground.texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
-  scene.add(terrain.createMesh(ground.texture, ground.bounds));
+  const terrainMesh = terrain.createMesh(ground.texture, ground.bounds);
+  addSnowCover(terrainMesh.material, uSnow, 'terrain', { ground: true });
+  scene.add(terrainMesh);
 
   stage('Napeljujemo Mežo in pokrivamo strehe…', 0.55);
   await frame();
   buildingsMesh = buildBuildings(city, terrain, elev0);
+  addSnowCover(buildingsMesh.material, uSnow, 'buildings');
   scene.add(buildingsMesh);
 
   stage(`Sadimo ${city.trees.count.toLocaleString('sl-SI')} dreves…`, 0.75);
   await frame();
   treesGroup = buildTrees(treesRaw, city.trees.count, terrain, elev0);
+  for (const m of new Set(treesGroup.children.map(c => c.material))) addSnowCover(m, uSnow, `trees-${m.uuid}`, { lo: 0.15, hi: 0.6 });
   scene.add(treesGroup);
   lampsGroup = buildLamps(city, terrain, elev0);
   scene.add(lampsGroup);
@@ -164,7 +169,30 @@ liveBtn.classList.add('on');
 const moonLight = new THREE.Color('#8fa6d6'), sunLight = new THREE.Color('#fff3dc'), duskLight = new THREE.Color('#ffd2a1');
 const skyDay = new THREE.Color('#cfe3f2'), skyDusk = new THREE.Color('#f2c9a5'), skyNight = new THREE.Color('#1d2740');
 const tmpColor = new THREE.Color();
-let weatherState = { cloud: 0.3, fog: 0 };
+let weatherState = { cloud: 0.3, fog: 0, code: 0, snowDepth: 0, wind: 5 };
+// --- vreme v prizoru: v živo ali ročno izbrano (gumbi, ?w=rain|snow|clear) ------------------------
+let weatherMode = 'live', dayLight = 1, hemiBase = 1;
+const uSnow = { value: 0 };
+const precip = createPrecipitation();
+scene.add(precip);
+function setWeatherMode(mode) {
+  weatherMode = mode;
+  for (const b of document.querySelectorAll('.weather-mode button')) b.classList.toggle('on', b.dataset.w === mode);
+  sunDirty = true;
+}
+for (const b of document.querySelectorAll('.weather-mode button')) b.addEventListener('click', () => setWeatherMode(b.dataset.w));
+{ const w = new URLSearchParams(location.search).get('w'); if (['rain', 'snow', 'clear'].includes(w)) setWeatherMode(w); }
+// dejansko stanje za prizor
+function sceneWeather() {
+  const live = weatherState;
+  if (weatherMode === 'rain') return { cloud: 0.95, fog: 0.35, rain: 0.85, snow: 0, storm: false, cover: 0, wind: 12 };
+  if (weatherMode === 'snow') return { cloud: 0.9, fog: 0.3, rain: 0, snow: 0.85, storm: false, cover: 1, wind: 6 };
+  if (weatherMode === 'clear') return { cloud: 0.05, fog: 0, rain: 0, snow: 0, storm: false, cover: 0, wind: 5 };
+  const p = precipFromCode(live.code);
+  // snežna odeja: izmerjena višina snega (m) ali sneženje
+  const cover = Math.max(Math.min(1, (live.snowDepth || 0) / 0.08), p.snow > 0 ? 0.6 : 0);
+  return { cloud: live.cloud, fog: live.fog, rain: p.rain, snow: p.snow, storm: p.storm, cover, wind: live.wind || 5 };
+}
 function updateSun() {
   const date = sceneDate();
   const pos = sunPosition(date, LAT, LON);
@@ -180,7 +208,8 @@ function updateSun() {
   const [lx, ly, lz] = moon ? [-dx, 0.6, -dz] : [dx, Math.max(dy, 0.05), dz];
   sun.position.set(t.x + lx * dist, t.y + ly * dist, t.z + lz * dist);
   sun.target.position.copy(t);
-  const clouds = 1 - weatherState.cloud * 0.6;
+  const sw = sceneWeather();
+  const clouds = 1 - sw.cloud * 0.6;
   sun.intensity = moon ? 0.45 * night * clouds : 2.6 * day * clouds;
   sun.color.copy(moon ? moonLight : dusk > 0.3 ? duskLight : sunLight);
   hemi.intensity = 0.6 + 0.6 * day;
@@ -189,8 +218,12 @@ function updateSun() {
   tmpColor.copy(skyNight).lerp(skyDay, day).lerp(skyDusk, dusk * 0.6);
   scene.background.copy(tmpColor);
   scene.fog.color.copy(tmpColor);
-  scene.fog.near = 2500 * (1 - weatherState.fog * 0.85);
-  scene.fog.far = 9000 * (1 - weatherState.fog * 0.75);
+  scene.fog.near = 2500 * (1 - sw.fog * 0.85);
+  scene.fog.far = 9000 * (1 - sw.fog * 0.75);
+  // oblačno nebo ob padavinah: sivkasto ozadje
+  if (sw.rain || sw.snow) { scene.background.lerp(tmpColor.set(night > 0.5 ? '#1a1f28' : '#aab3bb'), 0.55); scene.fog.color.copy(scene.background); }
+  dayLight = day;
+  hemiBase = hemi.intensity;
   if (buildingsMesh) buildingsMesh.userData.uniforms.uNight.value = night;
   lampsGroup?.userData.setNight(night);
   document.body.classList.toggle('night', night > 0.5);
@@ -268,7 +301,7 @@ $('north').addEventListener('click', () => {
 });
 
 // --- zanka ------------------------------------------------------------------------------------
-let lastSun = 0, lastShadow = 0;
+let lastSun = 0, lastShadow = 0, lastTime = 0, flash = 0;
 const sunTarget = new THREE.Vector3(Infinity, 0, 0);
 renderer.setAnimationLoop(time => {
   controls.update();
@@ -287,6 +320,13 @@ renderer.setAnimationLoop(time => {
     lastShadow = time;
   }
   aerialGroup?.userData.update(time / 1000, isDay);
+  // padavine, snežna odeja (počasi narašča/kopni), bliski ob nevihti
+  const dt = Math.min(0.1, (time - lastTime) / 1000); lastTime = time;
+  const sw = sceneWeather();
+  precip.userData.update(time / 1000, camera, controls.target, sw, Math.max(0.15, dayLight), dt);
+  uSnow.value += (sw.cover - uSnow.value) * Math.min(1, dt * 0.5);
+  if (sw.storm && Math.random() < dt * 0.12) flash = 1;
+  if (flash > 0) { flash = Math.max(0, flash - dt * 6); hemi.intensity = hemiBase + flash * 2.5; }
   if (trafficGroup) {
     const d = sceneDate(), f = ljFields(d);
     const today = new Date(Date.UTC(f.year, f.month - 1, f.day)), prev = new Date(today.getTime() - 86400000);
