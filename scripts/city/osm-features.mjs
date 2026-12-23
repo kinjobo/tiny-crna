@@ -143,6 +143,9 @@ const shortName = t => {
   return t.ref || (name ? `${name.slice(0, 38)}…` : null);
 };
 
+// relacije, ki jih na zemljevidu ne prikažemo (po želji domačinov)
+const HIDDEN_ROUTES = [/kurirjev in vezistov/i];
+
 export function trailFeatures(routes, osm) {
   const lines = [], done = new Set(), onRun = new Map(); // odsek (id poti:del) -> { pts, napisi na njem }
   const add = (k, id, geometry) => {
@@ -152,7 +155,7 @@ export function trailFeatures(routes, osm) {
     for (const pts of runsOf(geometry)) lines.push({ k, pts });
   };
   for (const r of routes.elements) {
-    if (r.type !== 'relation' || !r.tags) continue;
+    if (r.type !== 'relation' || !r.tags || HIDDEN_ROUTES.some(re => re.test(r.tags.name || ''))) continue;
     const k = r.tags.route === 'mtb' ? 'mtb' : /ferat/i.test(r.tags.name || '') ? 'ferrata' : 'hike';
     let best = null, bestKey = null, bestLen = 0;
     for (const m of r.members) {

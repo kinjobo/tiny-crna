@@ -21,15 +21,20 @@ function pointAlong(pts, frac) {
   return pts.at(-1);
 }
 
-function collect(city) {
+function collect(city, onBuilding) {
   const items = [];
-  const add = (text, cls, priority, x, y, lift, maxDist, icon) => {
+  const add = (text, cls, priority, x, y, lift, maxDist, icon, onClick) => {
     // isto ime v bližini (npr. postajališče na obeh straneh ceste) prikažemo enkrat
     if (items.some(it => it.text === text && Math.hypot(it.x - x, it.y - y) < 250)) return;
-    items.push({ text, cls, priority, x, y, lift, maxDist, icon });
+    items.push({ text, cls, priority, x, y, lift, maxDist, icon, onClick });
   };
+  const places = city.places || [];
+  const index = new Map(city.buildings.map((b, i) => [b.id, i]));
+  const open = id => (onBuilding && index.has(id) ? () => onBuilding(index.get(id)) : undefined);
   for (const p of city.osm.pois) {
     const [x, y] = p.p;
+    // gostinski in podobni POI iz OSM, ki jih pokrije kraj s kartico, izpustimo
+    if (/restaurant|cafe|information|library|fast_food|bar|pub/.test(p.k) && places.some(pl => Math.hypot(pl.p[0] - x, pl.p[1] - y) < 40)) continue;
     if (p.k === 'place' && p.n) add(p.n, 'place', 100, x, y, 30, 1e9);
     else if (p.k === 'peak' && p.n) add(`${p.n}${p.ele ? ` · ${Math.round(p.ele)} m` : ''}`, 'peak', 80, x, y, 6, 1e9, '▲');
     else if (p.k === 'information' && p.n === 'TIC') add('Turistično-informacijski center', 'poi', 50, x, y, 4, 1800, 'ℹ');
@@ -44,8 +49,10 @@ function collect(city) {
     let cx = 0, cy = 0;
     const n = b.fp.length / 2;
     for (let i = 0; i < b.fp.length; i += 2) { cx += b.fp[i]; cy += b.fp[i + 1]; }
-    add(b.name, 'landmark', 70, b.anchor[0] + cx / n, b.anchor[1] + cy / n, b.eave + 6, 3000, /cerkev|kapel/i.test(b.name) ? '✝' : '★');
+    add(b.name, 'landmark', 70, b.anchor[0] + cx / n, b.anchor[1] + cy / n, b.eave + 6, 3000, /cerkev|kapel/i.test(b.name) ? '✝' : '★', b.places ? open(b.id) : undefined);
   }
+  // kraji s kartico (gostilne, TIC, občina …): klik odpre kartico stavbe
+  for (const pl of places) add(pl.name, 'poi', 52, pl.p[0], pl.p[1], pl.lift, 1800, pl.icon, open(pl.b));
   // ulice in zaselki: najdaljši odsek z istim imenom
   const byName = new Map();
   for (const r of city.osm.roads) {
@@ -75,14 +82,15 @@ function collect(city) {
   return items;
 }
 
-export function createLabels(container, city, terrain, elev0, extra = []) {
+export function createLabels(container, city, terrain, elev0, extra = [], onBuilding) {
   // extra: napisi z že znanim položajem v prizoru ({ text, cls, priority, pos, maxDist, icon })
-  const items = collect(city).concat(extra).sort((a, b) => b.priority - a.priority);
+  const items = collect(city, onBuilding).concat(extra).sort((a, b) => b.priority - a.priority);
   for (const it of items) {
     const el = document.createElement('div');
     el.className = `lbl lbl-${it.cls}`;
     if (it.icon) { const i = document.createElement('span'); i.className = 'lbl-icon'; i.textContent = it.icon; el.append(i); }
     el.append(document.createTextNode(it.text));
+    if (it.onClick) { el.classList.add('lbl-click'); el.addEventListener('click', it.onClick); }
     container.append(el);
     it.el = el;
     it.pos ??= new THREE.Vector3(it.x, terrain.heightAt(it.x, it.y) - elev0 + it.lift, -it.y);

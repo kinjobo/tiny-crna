@@ -7,3 +7,10 @@ export const STRUCTURES = [
   { k: 'canopy', x0: 488252.3, y0: 148983.1, x1: 488257.5, y1: 148986.5, h: 2.6 },
   { k: 'greenhouse', x0: 488258.3, y0: 148984.8, x1: 488260.3, y1: 148986.4, h: 2.2 }
 ];
+
+// Podrobni teren (1 m namesto 6 m) iz tal lidarja, kjer mreža 6 m zabriše pomembne oblike (terase, oporni zidovi).
+// Pravokotnik se razširi na celice mreže terena; rob se zvezno spoji z grobo mrežo. Koordinate D96/TM.
+export const DETAIL = [
+  // Podpeca: terasa za hišo (oporni zid ~3,4 m, ravna ploščad, strm breg nad njo)
+  { x0: 488222, y0: 148958, x1: 488290, y1: 149010 }
+];

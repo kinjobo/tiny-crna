@@ -9,11 +9,13 @@ import { loadOsm, loadRoutes } from './osm.mjs';
 import { buildingMeta, osmFeatures, trailFeatures } from './osm-features.mjs';
 import { gpxTrails } from './gpx-trails.mjs';
 import { loadCounts, trafficLinks } from './traffic-counts.mjs';
+import { localTraffic } from './local-traffic.mjs';
 import { cadastreRoof, fitRoof, steppedRoof } from './roofs.mjs';
 import { loadGurs } from './gurs.mjs';
-import { footprints, matchOsm } from './footprints.mjs';
+import { footprints, matchOsm, pointInRing } from './footprints.mjs';
+import { PLACES } from './places.mjs';
 import { loadOrtho, seen } from './ortho-data.mjs';
-import { STRUCTURES } from './corrections.mjs';
+import { DETAIL, STRUCTURES } from './corrections.mjs';
 
 const TERRAIN_RES = 6;   // m, mreža za izris terena
 const COVER_RES = 4;     // m, maska krošenj za talno teksturo
@@ -42,6 +44,31 @@ const zscale = 0.05;
 const terrain = new Uint16Array(tw * th);
 for (let k = 0; k < terrain.length; k++) terrain[k] = Math.round((terrainF[k] - zmin) / zscale);
 log(`teren ${tw}×${th}, ${zmin.toFixed(0)}–${zmax.toFixed(0)} m`);
+// podrobni teren (DETAIL): celice mreže [i0, i1) × [j0, j1) nadomesti mreža 1 m iz nezglajenih tal;
+// v pasu 4 m ob robu se višina zvezno približa grobi mreži, da se ploskvi stakneta brez razpok
+const coarseAt = (x, y) => {
+  const fx = (x - lx0) / TERRAIN_RES, fy = (ly1 - y) / TERRAIN_RES;
+  const i = Math.max(0, Math.min(tw - 2, Math.floor(fx))), j = Math.max(0, Math.min(th - 2, Math.floor(fy)));
+  const tx = fx - i, ty = fy - j, T = terrainF;
+  const a = T[j * tw + i], b = T[j * tw + i + 1], c = T[(j + 1) * tw + i], d = T[(j + 1) * tw + i + 1];
+  return tx + ty <= 1 ? a + (b - a) * tx + (c - a) * ty : d + (c - d) * (1 - tx) + (b - d) * (1 - ty);
+};
+const detail = DETAIL.map(r => {
+  const i0 = Math.floor((r.x0 - ORIGIN[0] - lx0) / TERRAIN_RES), i1 = Math.ceil((r.x1 - ORIGIN[0] - lx0) / TERRAIN_RES);
+  const j0 = Math.floor((ly1 - (r.y1 - ORIGIN[1])) / TERRAIN_RES), j1 = Math.ceil((ly1 - (r.y0 - ORIGIN[1])) / TERRAIN_RES);
+  const res = 1, n = (i1 - i0) * TERRAIN_RES / res + 1, m = (j1 - j0) * TERRAIN_RES / res + 1;
+  const x0 = lx0 + i0 * TERRAIN_RES, y0 = ly1 - j0 * TERRAIN_RES, z = [];
+  for (let b = 0; b < m; b++) for (let a = 0; a < n; a++) {
+    const x = x0 + a * res, y = y0 - b * res;
+    const fine = sampleBilinear(ground, W, H, (x + ORIGIN[0] - AREA[0]) / GRID - 0.5, (AREA[3] - y - ORIGIN[1]) / GRID - 0.5);
+    const edge = Math.min(a, n - 1 - a, b, m - 1 - b) * res, w = Math.min(1, edge / 4);
+    const v = w * fine + (1 - w) * coarseAt(x, y);
+    z.push(Math.round(v * 20) / 20);
+    if (v < zmin) throw new Error("podrobni teren pod najnižjo točko mreže");
+  }
+  return { i0, i1, j0, j1, x0, y0, res, w: n, h: m, z };
+});
+if (detail.length) log(`podrobni teren: ${detail.map(d => `${d.w}×${d.h} po ${d.res} m`).join(', ')}`);
 
 // --- drevesa iz modela krošenj -------------------------------------------------------------------
 const chm = new Float32Array(W * H);
@@ -93,12 +120,12 @@ for (let y = 1; y < H - 1; y++) {
 log(`dreves: ${trees.length} (iglavcev ${trees.filter(t => t[5]).length})`);
 
 // --- novejše stanje iz ortofota DOF 2023 in ročnih popravkov ----------------------------------------
-// Drevo iz lidarja 2014–15 odstranimo, če ga ortofoto 2023 ne kaže več (posek, nova gradnja): v krogu
+// Drevo iz lidarja odstranimo, če ga ortofoto 2023 ne kaže več (posek, nova gradnja): v krogu
 // krošnje, povečanem za radialni zamik visokih krošenj na ortofotu (0,3 h), je drevja manj kot 20 %
 // prepoznanih slikovnih točk, prepoznanih (ne v senci) pa je vsaj 30 %. Odstranimo tudi drevesa na mestu
 // ročno dodanih objektov (corrections.mjs).
 const ortho = loadOrtho();
-if (!ortho) log('ortofota DOF 2023 ni (npm run city:ortho): drevesa ostanejo po lidarju 2014–15');
+if (!ortho) log('ortofota DOF 2023 ni (npm run city:ortho): drevesa ostanejo po lidarju');
 const nearRect = (X, Y, s, pad) => Math.hypot(Math.max(s.x0 - X, 0, X - s.x1), Math.max(s.y0 - Y, 0, Y - s.y1)) <= pad;
 const removed = [];
 {
@@ -195,7 +222,9 @@ const bPts = new Float32Array(readFileSync(new URL('buildings.bin', DERIVED)).bu
 const r1 = v => Math.round(v * 100) / 100;
 const r4 = p => p.map(v => Math.round(v * 1e4) / 1e4);
 const groundAt = (x, y) => sampleBilinear(ground, W, H, (x - AREA[0]) / GRID - 0.5, (AREA[3] - y) / GRID - 0.5);
-const LIDAR_YEAR = 2014; // ARSO lidar 2014–15: novejših stavb ne pozna
+// CLSS je sneman avg.–okt. 2023 (po poplavah), ARSO 2014–15; če je kaj kvadratov še iz ARSO, velja starejše leto
+const lidarSrc = bMeta.sources || { arso: 1 };
+const LIDAR_YEAR = lidarSrc.arso ? 2014 : 2023; // novejših stavb lidar ne pozna
 const metaById = new Map(bMeta.buildings.map(m => [m.id, m]));
 const buildings = [];
 const stats = { lidar: 0, kn: 0, osm: 0, osmDropped: 0, parts: 0, split: 0, stepped: 0 };
@@ -293,6 +322,51 @@ for (const m of bMeta.buildings) {
   }
   emit(f, p, fit, kn, meta);
 }
+
+// --- naslovi in kraji ----------------------------------------------------------------------------------
+// naslov stavbe iz registra naslovov GURS: hišne številke, katerih točka leži v obrisu (prednost pred OSM);
+// stavba brez točke obdrži naslov iz OSM. Kraj (places.mjs) se pripne na stavbo s svojim naslovom.
+const places = [];
+{
+  const main = buildings.filter(b => !b.part).map(b => {
+    const ring = [];
+    for (let i = 0; i < b.fp.length; i += 2) ring.push([b.fp[i] + b.anchor[0], b.fp[i + 1] + b.anchor[1]]);
+    const xs = ring.map(q => q[0]), ys = ring.map(q => q[1]);
+    return { b, ring, bbox: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] };
+  });
+  const containing = (x, y) => main.find(({ ring, bbox: [x0, y0, x1, y1] }) => x >= x0 && x <= x1 && y >= y0 && y <= y1 && pointInRing(x, y, ring));
+  // točka hišne številke je včasih tik ob obrisu: vzamemo najbližjo stavbo do 12 m
+  const near = (x, y, lim = 12) => {
+    let best, bd = lim;
+    for (const m of main) {
+      const [x0, y0, x1, y1] = m.bbox;
+      const d = Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(y0 - y, 0, y - y1));
+      if (d < bd) { bd = d; best = m; }
+    }
+    return best;
+  };
+  const byAddr = new Map(), inB = new Map();
+  for (const a of gurs.naslovi) {
+    const x = a.x - ORIGIN[0], y = a.y - ORIGIN[1];
+    const m = containing(x, y);
+    byAddr.set(a.a, { x, y, m: m || near(x, y) });
+    if (m) (inB.get(m.b) || inB.set(m.b, []).get(m.b)).push(a.a);
+  }
+  const numOf = s => parseInt(s.match(/(\d+)\D*$/)?.[1] || '0', 10);
+  for (const [b, list] of inB) b.addr = list.sort((p, q) => numOf(p) - numOf(q)).join(', ');
+  log(`naslovi GURS: ${gurs.naslovi.length}, v obrisih ${[...inB.values()].reduce((s, l) => s + l.length, 0)}, stavb z naslovom ${buildings.filter(b => b.addr).length}`);
+  for (const pl of PLACES) {
+    const hit = byAddr.get(pl.addr);
+    if (!hit || hit.x < AREA[0] - ORIGIN[0] || hit.x > AREA[2] - ORIGIN[0] || hit.y < AREA[1] - ORIGIN[1] || hit.y > AREA[3] - ORIGIN[1]) { log(`kraj ${pl.name} (${pl.addr}): ${hit ? 'zunaj makete' : 'naslova ni v registru'}`); continue; }
+    const b = hit.m?.b;
+    const i = places.length;
+    const [x0, y0, x1, y1] = hit.m?.bbox || [hit.x, hit.y, hit.x, hit.y];
+    places.push({ ...pl, p: [r1((x0 + x1) / 2), r1((y0 + y1) / 2)], lift: r1((b?.eave || 0) + 4), b: b?.id });
+    if (b) (b.places ||= []).push(i);
+    else log(`kraj ${pl.name} (${pl.addr}): ni stavbe ob naslovu, stoji na točki naslova`);
+  }
+  log(`kraji: ${places.length}/${PLACES.length}`);
+}
 log(`stavb: ${buildings.length} (kataster ${knList.length}, od tega z OSM imenom/vrsto ${knList.filter(k => k.match).length}, razdeljenih na OSM dele ${stats.split}, stopničastih ${stats.stepped}; samo OSM ${stats.osm}, zavrženih OSM ${stats.osmDropped}; strehe iz lidarja ${stats.lidar}, iz katastra ${stats.kn}, stolpov ${stats.parts}) ${JSON.stringify(types)}`);
 
 // --- OSM ---------------------------------------------------------------------------------------------
@@ -331,6 +405,9 @@ log(`OSM: cest ${features.roads.length}, vodotokov ${features.waterways.length},
 // prometne obremenitve (PLDP) državnih cest v modelu, s potmi od krožišča v Črni do roba modela
 const traffic = trafficLinks(await loadCounts(), features.roads);
 if (traffic) log(`promet (${traffic.source}): ${traffic.links.map(l => `${l.label} ${l.pldp} vozil/dan, ${l.length} m`).join('; ')}`);
+// ocenjen promet po ulicah (stanovanja ob ulici) in parkirani avtomobili
+const local = localTraffic(features.roads, buildings, features.areas);
+log(`ulični promet (ocena): ${local.links.length} ulic, ${local.units} stanovanj, ${local.links.reduce((s, l) => s + l.pldp, 0)} voženj/dan; parkiranih mest ${local.parked.length} (ob hišah ${local.parked.filter(p => p.k === 'home').length})`);
 
 // --- skalni izdanki ----------------------------------------------------------------------------------
 // Na skalnatih celicah (rock) nizkopoligonske skale: na celico največ ena, verjetnost narašča z deležem
@@ -394,7 +471,7 @@ const city = {
   built: new Date().toISOString().slice(0, 10),
   origin: ORIGIN,
   local: [AREA[0] - ORIGIN[0], AREA[1] - ORIGIN[1], AREA[2] - ORIGIN[0], AREA[3] - ORIGIN[1]],
-  terrain: { file: 'terrain.bin', w: tw, h: th, res: TERRAIN_RES, x0: lx0, y0: ly1, zmin: r1(zmin), zscale },
+  terrain: { file: 'terrain.bin', w: tw, h: th, res: TERRAIN_RES, x0: lx0, y0: ly1, zmin: r1(zmin), zscale, detail },
   cover: { file: 'cover.bin', rock: 'rock.bin', clear: 'clear.bin', w: cw, h: ch, res: COVER_RES, x0: lx0, y0: ly1 },
   trees: { file: 'trees.bin', count: trees.length, zmin: r1(zmin) },
   rocks: { file: 'rocks.bin', count: rocks.length },
@@ -411,8 +488,12 @@ const city = {
   // markirane poti iz OSM in singletraili iz GPX: lines [{ k: 'hike' | 'mtb' | 'ferrata', n?, d? (blue|red|black), pts }], labels [{ k, n, d?, p }]
   trails,
   // promet po štetju DRSI: links [{ id, label, counter, pldp, mix, town, v, local, length, pts (od krožišča navzven) }]
-  traffic,
-  sources: { lidar: 'ARSO/GURS 2014–15', osm: osm.osm3s?.timestamp_osm_base, gurs: 'GURS, kataster stavb in zbirni kataster GJI (CC BY 4.0)', ortho: ortho?.meta.source, traffic: traffic?.source, singletrails: singles.info.length ? `GPX: ${[...new Set(singles.info.map(t => t.author).filter(Boolean))].join(', ')} (Trailguide)` : undefined }
+  traffic: { ...(traffic || { links: [] }), local: local.links },
+  // parkirna mesta (ocena): p lokalno, a smer (rad), k 'home' | 'lot'
+  parked: local.parked,
+  // kraji z info kartico (places.mjs): p lokalno, lift nad tlemi, b id stavbe
+  places,
+  sources: { lidar: [lidarSrc.clss && 'CLSS 2023', lidarSrc.arso && 'ARSO/GURS 2014–15'].filter(Boolean).join(' + '), osm: osm.osm3s?.timestamp_osm_base, gurs: 'GURS, kataster stavb, register naslovov in zbirni kataster GJI (CC BY 4.0)', ortho: ortho?.meta.source, traffic: traffic?.source, singletrails: singles.info.length ? `GPX: ${[...new Set(singles.info.map(t => t.author).filter(Boolean))].join(', ')} (Trailguide)` : undefined }
 };
 writeFileSync(new URL('city.json', OUT), JSON.stringify(city));
 log(`zapisano: city.json ${(JSON.stringify(city).length / 1e6).toFixed(1)} MB, trees.bin ${(treeBuf.byteLength / 1e6).toFixed(1)} MB, terrain.bin ${(terrain.byteLength / 1e6).toFixed(1)} MB`);

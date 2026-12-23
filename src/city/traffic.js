@@ -157,7 +157,7 @@ const VEHICLES = {
   }
 };
 // koliko vozil posameznega razreda je največ hkrati na cesti (v konici jih je skupaj ~15–25)
-const POOL = { car: 48, van: 10, medium: 4, heavy: 6, trailer: 3, semi: 5, moto: 4 };
+const POOL = { car: 96, van: 16, medium: 6, heavy: 6, trailer: 3, semi: 5, moto: 6 };
 const HEAVY_CLASSES = new Set(['medium', 'heavy', 'trailer', 'semi']);
 
 // Porazdelitev dnevnega prometa po urah (lokalni čas) za delavnik, soboto ter nedeljo in praznik: tipični
@@ -289,23 +289,64 @@ export function buildTraffic(city, terrain, elev0, gtfs) {
     pools[cls] = []; used[cls] = 0;
     for (let i = 0; i < n; i++) { const v = VEHICLES[cls](i); v.visible = false; v.userData.cls = cls; group.add(v); pools[cls].push(v); }
   }
-  // pasovi: vsak odsek štetja v obe smeri; dir 0 = iz Črne navzven, 1 = proti Črni
+  // pasovi: vsak odsek štetja v obe smeri; dir 0 = iz Črne navzven, 1 = proti Črni.
+  // Ulice (ocena, traffic.local): pts od glavne ceste proti koncu ulice; dir 0 = domov, 1 = od doma
   const lanes = [];
-  for (const [li, link] of (city.traffic?.links || []).entries()) {
+  const allLinks = [...(city.traffic?.links || []), ...(city.traffic?.local || [])];
+  for (const [li, link] of allLinks.entries()) {
     const classes = Object.keys(POOL).filter(k => link.mix[k] > 0);
-    for (const dir of [0, 1]) {
-      const route = makeRoute(dir ? link.pts.slice().reverse() : link.pts, terrain, elev0, 1.8);
+    // enosmerna ulica: en pas po sredini, le v smeri pts, z vsem prometom
+    for (const dir of link.oneway ? [0] : [0, 1]) {
+      const route = makeRoute(dir ? link.pts.slice().reverse() : link.pts, terrain, elev0, link.lane ?? 1.8);
       const L = route.length, Z = Math.min(link.town, L);
       // hitrost v naselju (ob krožišču) in zunaj njega: vsa vozila na pasu vozijo enako, zato se ne prekrivajo
       const segs = dir ? [[L - Z, link.v[1]], [Z, link.v[0]]] : [[Z, link.v[0]], [L - Z, link.v[1]]];
       lanes.push({
         link, dir, route, L, Z, segs, classes, salt: 1000 + li * 16 + dir * 8,
         travel: segs.reduce((t, [len, v]) => t + len / v, 0),
-        perDay: (link.pldp - (link.mix.bus || 0)) / 2, // avtobusi vozijo po voznem redu (zgoraj)
-        info: { kind: 'vehicle', label: link.label, toward: dir ? 'Črna' : link.far, counter: link.counter, pldp: link.pldp, year: city.traffic.year, rate: 0 }
+        perDay: (link.pldp - (link.mix.bus || 0)) / (link.oneway ? 1 : 2), // avtobusi vozijo po voznem redu (zgoraj)
+        info: link.estimated
+          ? { kind: 'vehicle', estimated: true, label: link.label, toward: link.oneway ? 'enosmerna' : dir ? 'glavne ceste' : 'doma', units: link.units, pldp: link.pldp, rate: 0 }
+          : { kind: 'vehicle', label: link.label, toward: dir ? 'Črna' : link.far, counter: link.counter, pldp: link.pldp, year: city.traffic.year, rate: 0 }
       });
     }
   }
+  // parkirani avtomobili (ocena): ob hišah in na parkiriščih; zasedenost po uri in vrsti dneva,
+  // mesta se polnijo po stalnem vrstnem redu (zgoščevalna funkcija), zato avtomobili ne skačejo
+  const parked = city.parked || [];
+  const parkBody = new THREE.InstancedMesh(new THREE.BoxGeometry(4.2, 0.75, 1.75), new THREE.MeshLambertMaterial({ color: '#ffffff' }), parked.length);
+  const parkCab = new THREE.InstancedMesh(new THREE.BoxGeometry(2.2, 0.6, 1.6), new THREE.MeshLambertMaterial({ color: '#2a3238' }), parked.length);
+  parkBody.castShadow = parkCab.castShadow = true;
+  parkBody.frustumCulled = parkCab.frustumCulled = false; // meje instanc niso znane ob prvem izrisu
+  const parkMat = [], tmpM = new THREE.Matrix4(), tmpQ = new THREE.Quaternion(), tmpS = new THREE.Vector3(), tmpP = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), col = new THREE.Color();
+  parked.forEach((pk, i) => {
+    const z = terrain.heightAt(pk.p[0], pk.p[1]) - elev0;
+    tmpQ.setFromAxisAngle(up, pk.a);
+    parkMat.push(tmpQ.clone(), new THREE.Vector3(pk.p[0], z, -pk.p[1]));
+    parkBody.setColorAt(i, col.set(CAR_COLORS[Math.floor(ihash(i, 41) * CAR_COLORS.length)]));
+  });
+  if (parkBody.instanceColor) parkBody.instanceColor.needsUpdate = true;
+  group.add(parkBody, parkCab);
+  const OCC = {
+    home: { work: h => (h < 6 || h >= 19 ? 0.92 : h < 8 || h >= 16 ? 0.7 : 0.5), sat: h => (h < 8 || h >= 19 ? 0.92 : 0.72), sun: h => (h < 9 || h >= 19 ? 0.92 : 0.75) },
+    lot: { work: h => (h < 6 || h >= 20 ? 0.12 : h < 8 ? 0.45 : h < 16 ? 0.8 : 0.5), sat: h => (h < 7 || h >= 19 ? 0.1 : 0.6), sun: h => (h < 8 || h >= 19 ? 0.08 : 0.35) }
+  };
+  let parkKey = null;
+  const updateParked = (D, hour) => {
+    const day = dayOf(D), k = `${day.type}|${hour}`;
+    if (k === parkKey) return;
+    parkKey = k;
+    parked.forEach((pk, i) => {
+      const on = ihash(i, 43) < OCC[pk.k][day.type](hour);
+      const q = parkMat[i * 2], p = parkMat[i * 2 + 1];
+      tmpS.setScalar(on ? 1 : 0);
+      tmpM.compose(tmpP.copy(p).setY(p.y + 0.65), q, tmpS); parkBody.setMatrixAt(i, tmpM);
+      // kabina malo nazaj od sredine (vzdolž osi vozila)
+      tmpM.compose(tmpP.set(-0.35, 0, 0).applyQuaternion(q).add(p).setY(p.y + 1.3), q, tmpS); parkCab.setMatrixAt(i, tmpM);
+    });
+    parkBody.instanceMatrix.needsUpdate = parkCab.instanceMatrix.needsUpdate = true;
+  };
+
   const posAt = (ln, e) => { let s = 0; for (const [len, v] of ln.segs) { if (e <= len / v) return s + e * v; e -= len / v; s += len; } return ln.L; };
   const weights = new Float64Array(8);
 
@@ -346,8 +387,9 @@ export function buildTraffic(city, terrain, elev0, gtfs) {
       HEAD.visible = TAIL.visible = c.night > 0.5;
       for (const k in used) used[k] = 0;
       const nowLocal = epochSec + tzSec, nowDay = dayOf(Math.floor(nowLocal / 86400)), nowHour = Math.floor((((nowLocal % 86400) + 86400) % 86400) / 3600);
+      updateParked(Math.floor(nowLocal / 86400), nowHour);
       for (const ln of lanes) {
-        ln.info.rate = 2 * ln.perDay * DAY[nowDay.type] * HOURS[nowDay.type][nowHour];
+        ln.info.rate = (ln.link.oneway ? 1 : 2) * ln.perDay * DAY[nowDay.type] * HOURS[nowDay.type][nowHour];
         const first = Math.floor((epochSec - ln.travel) / SLOT), last = Math.floor(epochSec / SLOT);
         for (let k = first; k <= last; k++) {
           const t0 = k * SLOT, local = t0 + tzSec, D = Math.floor(local / 86400), hour = Math.floor((local - D * 86400) / 3600);
@@ -356,9 +398,17 @@ export function buildTraffic(city, terrain, elev0, gtfs) {
           if (ln.link.commute && day.type === 'work') rate *= 2 * (ln.dir ? 1 - outShare(hour) : outShare(hour));
           if (ihash(k, ln.salt) >= rate * SLOT / 3600) continue;
           const s = posAt(ln, epochSec - t0);
-          // del voženj se začne ali konča v naselju (parkirišča, hiše ob cesti), ostale nadaljujejo čez krožišče
-          const u = ihash(k, ln.salt + 1), isLocal = ihash(k, ln.salt + 2) < ln.link.local;
-          const s0 = !ln.dir && isLocal ? u * ln.Z : 0, s1 = ln.dir && isLocal ? ln.L - u * ln.Z : ln.L;
+          // del voženj se začne ali konča v naselju (parkirišča, hiše ob cesti), ostale nadaljujejo čez krožišče;
+          // na ulicah se vsaka vožnja začne ali konča pri eni od hiš ob ulici
+          const u = ihash(k, ln.salt + 1);
+          let s0 = 0, s1 = ln.L;
+          const stops = ln.link.stops;
+          if (stops?.length) {
+            const home = stops[Math.min(stops.length - 1, Math.floor(u * stops.length))] * ln.L / ln.link.length;
+            if (ln.dir) s0 = ln.L - home; else s1 = home;
+          } else if (ihash(k, ln.salt + 2) < ln.link.local) {
+            if (ln.dir) s1 = ln.L - u * ln.Z; else s0 = u * ln.Z;
+          }
           if (s < s0 || s >= s1) continue;
           // razred vozila po sestavi prometa na odseku; tovornjaki ob koncih tedna in ponoči redkejši, motorji poleti
           let sum = 0;

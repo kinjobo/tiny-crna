@@ -1,6 +1,7 @@
 // Državni podatki GURS za občino Črna na Koroškem (šifra 16), Javni geodetski podatki (JGP, CC BY 4.0):
 //  - kataster nepremičnin: stavbe (obris, etaže, leto izgradnje, nadmorske višine)
 //  - zbirni kataster GJI: svetila javne razsvetljave (vrsta objekta 2111)
+//  - register naslovov: hišne številke s točko (za naslove stavb in kartice krajev)
 // Paketa se preneseta v .lidar-cache/gurs/, izluščeni podatki pa zapišejo v .lidar-cache/gurs/*.json.
 // Podatkov o lastnikih (imetniki, osebe) ne beremo.
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -17,7 +18,9 @@ const DIR = new URL('gurs/', CACHE);
 const API = 'https://ipi.eprostor.gov.si/jgp-service-api/display-views/groups';
 const PRODUCTS = {
   stavbe: { group: 129, product: 6, file: `KN_${String(OBCINA).padStart(3, '0')}_STAVBE.zip` },
-  gji: { group: 130, product: 262, file: `KGI_${String(OBCINA).padStart(3, '0')}_GJI.zip` }
+  gji: { group: 130, product: 262, file: `KGI_${String(OBCINA).padStart(3, '0')}_GJI.zip` },
+  // v URL gre displayCompositeProductId (301), ne compositeProductId (342), ki vrne prazno datoteko
+  naslovi: { group: 343, product: 301, file: `RN_${String(OBCINA).padStart(3, '0')}_NASLOVI.zip` }
 };
 
 async function download({ group, product, file }, refresh) {
@@ -100,10 +103,27 @@ function svetila(zipBuf) {
   }
 }
 
+// register naslovov (CSV): ena točka na hišno številko; vrstice posameznih stanovanj združimo.
+// Kjer ulice ni (zaselki), je naslov naselje + številka, npr. »Žerjav 24«.
+function naslovi(zipBuf) {
+  const lines = zipEntry(readZip(zipBuf), /\.csv$/i).toString('utf8').split(/\r?\n/).filter(Boolean);
+  const head = lines.shift().split(',');
+  const col = n => head.indexOf(n);
+  const [ul, nas, hs, dod, e, n, eid] = ['ULICA_NAZIV', 'NASELJE_NAZIV', 'HS_STEVILKA', 'HS_DODATEK', 'E', 'N', 'EID_HISNA_STEVILKA'].map(col);
+  const out = new Map();
+  for (const line of lines) {
+    const r = line.split(',');
+    if (out.has(r[eid])) continue;
+    out.set(r[eid], { a: `${r[ul] || r[nas]} ${r[hs]}${(r[dod] || '').toLowerCase()}`, x: Number(r[e]), y: Number(r[n]) });
+  }
+  return [...out.values()];
+}
+
 export function loadGurs() {
   const file = name => new URL(name, DIR);
   if (!existsSync(file('stavbe.json')) || !existsSync(file('svetila.json'))) throw new Error('Ni podatkov GURS: zaženi npm run city:gurs');
-  return { stavbe: JSON.parse(readFileSync(file('stavbe.json'), 'utf8')), svetila: JSON.parse(readFileSync(file('svetila.json'), 'utf8')) };
+  const naslovi = existsSync(file('naslovi.json')) ? JSON.parse(readFileSync(file('naslovi.json'), 'utf8')) : [];
+  return { stavbe: JSON.parse(readFileSync(file('stavbe.json'), 'utf8')), svetila: JSON.parse(readFileSync(file('svetila.json'), 'utf8')), naslovi };
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -111,6 +131,8 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const s = stavbe(await download(PRODUCTS.stavbe, refresh));
   const l = svetila(await download(PRODUCTS.gji, refresh));
   writeFileSync(new URL('stavbe.json', DIR), JSON.stringify(s));
+  const a = naslovi(await download(PRODUCTS.naslovi, refresh));
   writeFileSync(new URL('svetila.json', DIR), JSON.stringify(l));
-  console.log(`stavb: ${s.length}, svetil: ${l.length}`);
+  writeFileSync(new URL('naslovi.json', DIR), JSON.stringify(a));
+  console.log(`stavb: ${s.length}, svetil: ${l.length}, naslovov: ${a.length}`);
 }

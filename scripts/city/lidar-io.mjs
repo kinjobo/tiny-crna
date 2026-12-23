@@ -1,5 +1,5 @@
 // Branje klasificiranih LAZ datotek (LAS 1.2–1.4, formati 0–10) z laz-perf.
-import { readFileSync } from 'node:fs';
+import { closeSync, openSync, readFileSync, readSync } from 'node:fs';
 import { createLazPerf } from 'laz-perf';
 
 let lazPerfPromise;
@@ -13,14 +13,20 @@ export function readLasHeader(buf) {
     scale: [f(131), f(139), f(147)],
     offset: [f(155), f(163), f(171)],
     min: [f(187), f(203), f(219)],
-    max: [f(179), f(195), f(211)]
+    max: [f(179), f(195), f(211)],
+    // število točk: LAS 1.4 ima 64-bitno polje na 247, starejše 32-bitno na 107
+    count: buf.length >= 255 && dv.getUint8(25) >= 4 ? Number(dv.getBigUint64(247, true)) || dv.getUint32(107, true) : dv.getUint32(107, true)
   };
 }
 
 export function headerOf(file) {
-  // dovolj je prvih 227 bajtov
-  const buf = readFileSync(file).subarray(0, 227);
-  return readLasHeader(buf);
+  // dovolj je glava (375 bajtov pri LAS 1.4); celotne datoteke (CLSS > 1 GB) ne beremo
+  const fd = openSync(file, 'r');
+  try {
+    const buf = Buffer.alloc(375);
+    const n = readSync(fd, buf, 0, buf.length, 0);
+    return readLasHeader(buf.subarray(0, n));
+  } finally { closeSync(fd); }
 }
 
 // onPoint(x, y, z, cls, odboj, odbojev) za vsako točko; vrne število točk

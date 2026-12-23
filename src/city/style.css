@@ -39,6 +39,7 @@ button, input { font: inherit; }
 
 .card { position: relative; display: flex; flex-direction: column; gap: 4px; padding: 12px 34px 12px 12px; border-radius: 14px; background: #fff; border: 1px solid #e3e7df; font-size: 13px; }
 .card[hidden] { display: none; }
+.card .webcam { width: 100%; aspect-ratio: 16 / 9; border: 0; border-radius: 8px; background: #111; }
 .card strong { font: 700 15px Georgia, serif; }
 .card span { color: #4c6159; }
 .card-close { position: absolute; top: 6px; right: 6px; width: 26px; height: 26px; border: 0; border-radius: 50%; background: #f0f3ee; cursor: pointer; }
@@ -65,6 +66,8 @@ button, input { font: inherit; }
   text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 6px rgba(255,255,255,.8); }
 .lbl[hidden] { display: none; }
 .lbl-icon { margin-right: 4px; font-size: 11px; }
+.lbl-click { pointer-events: auto; cursor: pointer; }
+.lbl-click:hover { background: #fff; box-shadow: 0 1px 6px rgba(0,0,0,.3); }
 .lbl-place { font: 700 20px/1.1 Georgia, serif; letter-spacing: .02em; color: #1b2a24; }
 .lbl-peak { font: italic 600 13px/1.2 Georgia, serif; color: #4b3b2a; }
 .lbl-landmark { padding: 3px 8px; border-radius: 999px; background: rgba(255,255,255,.92); box-shadow: 0 1px 4px rgba(0,0,0,.18); text-shadow: none; }
@@ -86,3 +89,7 @@ button, input { font: inherit; }
 .night .lbl-diff-red { color: #ffb0ae; }
 .night .lbl-diff-black { color: #f2f2f2; }
 .night .lbl-peak { color: #e4d5bf; }
+.card a { color: #2d6a4f; }
+.card .card-place { color: #23362f; }
+.card .card-src { font-size: 11px; color: #7c8c85; }
+.card hr { width: 100%; margin: 4px 0; border: 0; border-top: 1px solid #e3e7df; }

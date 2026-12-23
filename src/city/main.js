@@ -10,6 +10,7 @@ import { initWeather } from './weather.js';
 import { buildLamps } from './lamps.js';
 import { createLabels } from './labels.js';
 import { buildSingletrails } from './singletrails.js';
+import { webcamLabels } from './webcams.js';
 import { buildAerialways } from './aerialways.js';
 import { buildTraffic, fmtTime } from './traffic.js';
 import { createPrecipitation, addSnowCover, precipFromCode } from './precip.js';
@@ -138,7 +139,7 @@ async function load() {
   const gtfs = await gtfsPromise;
   trafficGroup = buildTraffic(city, terrain, elev0, gtfs);
   scene.add(trafficGroup);
-  updateLabels = createLabels($('labels'), city, terrain, elev0, aerialGroup.userData.labels);
+  updateLabels = createLabels($('labels'), city, terrain, elev0, [...aerialGroup.userData.labels, ...webcamLabels(terrain, elev0, $('card'))], showBuilding);
   sunDirty = true; // nova geometrija: senčno karto narišemo znova
 
   stage('Prižigamo luči…', 0.95);
@@ -147,7 +148,12 @@ async function load() {
   const start = new THREE.Vector3(cx, terrain.heightAt(cx, cy) - elev0, -cy);
   controls.target.copy(start);
   const k = cd / 800;
-  camera.position.set(start.x - 380 * k, start.y + 520 * k, start.z + 520 * k);
+  // ?v=azimut,naklon (stopinje): od kod gleda kamera (0 = s severa, 90 = z vzhoda) in kako strmo
+  const [az, el] = (new URLSearchParams(location.search).get('v') || '').split(',').map(Number);
+  if (Number.isFinite(az) && Number.isFinite(el)) {
+    const d = 836 * k, h = d * Math.cos(el * Math.PI / 180);
+    camera.position.set(start.x + h * Math.sin(az * Math.PI / 180), start.y + d * Math.sin(el * Math.PI / 180), start.z - h * Math.cos(az * Math.PI / 180));
+  } else camera.position.set(start.x - 380 * k, start.y + 520 * k, start.z + 520 * k);
   controls.update();
   $('loader').classList.add('done');
   setTimeout(() => { $('loader').hidden = true; }, 450);
@@ -282,12 +288,18 @@ canvas.addEventListener('pointerup', e => {
   let hit = raycaster.intersectObject(buildingsMesh)[0];
   if (hit && terrainBlocks(hit.distance)) hit = undefined;
   const card = $('card');
+  card.classList.remove('card-wide');
   let bus = trafficGroup?.userData.pick(raycaster);
   if (bus && terrainBlocks(bus.distance)) bus = null;
   if (bus?.kind === 'vehicle' && (!hit || bus.distance < hit.distance)) {
     const VEHICLE = { car: '🚗 Osebno vozilo', van: '🚐 Lahko tovorno vozilo', medium: '🚚 Srednje tovorno vozilo', heavy: '🚛 Težko tovorno vozilo', trailer: '🚛 Tovornjak s prikolico', semi: '🚛 Vlačilec', moto: '🏍️ Motorno kolo' };
     const n = v => Math.round(v).toLocaleString('sl-SI');
-    card.innerHTML = `<button type="button" class="card-close" aria-label="Zapri">×</button>
+    card.innerHTML = bus.estimated ? `<button type="button" class="card-close" aria-label="Zapri">×</button>
+      <strong>${VEHICLE[bus.cls] || 'Vozilo'}</strong>
+      <span>${escapeHtml(bus.label)} · ${bus.toward === 'enosmerna' ? 'enosmerna ulica' : `vožnja ${bus.toward === 'doma' ? 'domov' : 'od doma'}`}</span>
+      <span>Ocena: ~${n(bus.units)} gospodinjstev ob ulici, ~${n(bus.pldp)} voženj na dan</span>
+      <span>Ta ura po tipičnem dnevnem poteku: ~${n(bus.rate)} vozil/h v obe smeri</span>
+      <span>Ulice niso števne: promet je ocenjen iz stavb ob ulici (kataster GURS, OSM)</span>` : `<button type="button" class="card-close" aria-label="Zapri">×</button>
       <strong>${VEHICLE[bus.cls] || 'Vozilo'}</strong>
       <span>${escapeHtml(bus.label)} · smer ${escapeHtml(bus.toward)}</span>
       <span>Štetje ${bus.year} (števec ${escapeHtml(bus.counter)}): povprečno ${n(bus.pldp)} vozil na dan</span>
@@ -308,13 +320,22 @@ canvas.addEventListener('pointerup', e => {
     return;
   }
   if (!hit) { card.hidden = true; return; }
-  const bi = buildingAtFace(buildingsMesh, hit.faceIndex);
+  showBuilding(buildingAtFace(buildingsMesh, hit.faceIndex));
+});
+
+// kartica stavbe; če so v njej kraji (gostilna, TIC …), so na vrhu njihovi podatki
+function showBuilding(bi) {
+  const card = $('card');
+  card.classList.remove('card-wide');
   const b = city.buildings[bi];
   if (!b) return;
+  const places = (b.places || []).map(i => city.places[i]);
   const ROOF = { flat: 'ravna', shed: 'enokapnica', gable: 'dvokapnica', hip: 'štirikapnica', pyramid: 'piramidna' };
   const top = buildingsMesh.userData.tops[bi] ?? b.eave;
   const rows = [
-    b.name && `<strong>${escapeHtml(b.name)}</strong>`,
+    ...places.flatMap((pl, k) => [k > 0 && '<hr>', ...placeRows(pl)]),
+    places.length && '<hr>',
+    b.name && !places.some(pl => pl.name === b.name) && `<strong>${escapeHtml(b.name)}</strong>`,
     b.addr && `<span>${escapeHtml(b.addr)}</span>`,
     (b.year || b.levels) && `<span>${[b.year && `Zgrajena ${b.year}`, b.levels && `etaž: ${b.levels}`].filter(Boolean).join(' · ')}</span>`,
     `<span>Streha: ${ROOF[b.roof.t] || b.roof.t}${b.roof.src === 'kn' ? ' (ocena iz katastra stavb)' : b.roof.src === 'osm' ? ' (ocena, brez lidarja)' : ' · iz lidarja'}</span>`,
@@ -323,7 +344,22 @@ canvas.addEventListener('pointerup', e => {
   card.innerHTML = `<button type="button" class="card-close" aria-label="Zapri">×</button>${rows.join('')}`;
   card.querySelector('.card-close').addEventListener('click', () => { card.hidden = true; });
   card.hidden = false;
-});
+}
+
+const hostOf = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return u; } };
+function placeRows(pl) {
+  return [
+    `<strong>${pl.icon || ''} ${escapeHtml(pl.name)}</strong>`,
+    `<span class="card-place">${escapeHtml(pl.kind)} · ${escapeHtml(pl.addr)}</span>`,
+    pl.offer && `<span>${escapeHtml(pl.offer)}</span>`,
+    pl.hours && `<span>🕒 ${escapeHtml(pl.hours)}</span>`,
+    pl.phone?.length && `<span>☎ ${pl.phone.map(t => `<a href="tel:+386${t.replace(/\D/g, '').replace(/^0/, '')}">${escapeHtml(t)}</a>`).join(', ')}</span>`,
+    pl.mail && `<span>✉ <a href="mailto:${escapeHtml(pl.mail)}">${escapeHtml(pl.mail)}</a></span>`,
+    pl.web && `<span>🔗 <a href="${escapeHtml(pl.web)}" target="_blank" rel="noopener">${escapeHtml(hostOf(pl.web))}</a></span>`,
+    `<span class="card-src">Vir: ${[...new Set((pl.src || []).map(hostOf))].map(escapeHtml).join(', ')} · stanje dec. 2026, pred obiskom preveri</span>`
+  ].filter(Boolean);
+}
+
 const escapeHtml = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 // --- gumbi ------------------------------------------------------------------------------------
