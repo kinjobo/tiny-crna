@@ -7,6 +7,48 @@ const STYLE = {
   default: { top: 8, bottom: 8, sag: 0.015, color: '#4a4f55', pylons: 120 }
 };
 
+// Nizkopoligonski človek v sedečem plezalnem pasu pod škripcem: izhodišče na jeklenici, obraz proti +z.
+// Mere v metrih (pred povečavo): roke držijo vrvici nad glavo, noge so v pasu iztegnjene naprej.
+function makeRider() {
+  const g = new THREE.Group();
+  const mat = color => new THREE.MeshLambertMaterial({ color, flatShading: true });
+  const M = { jacket: mat('#e4572e'), pants: mat('#2f3e5c'), skin: mat('#e9b98f'), helmet: mat('#f2c14e'), dark: mat('#26282b'), harness: mat('#1d1f22') };
+  const add = (geo, m, [x, y, z]) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = true; g.add(o); return o; };
+  const up = new THREE.Vector3(0, 1, 0);
+  // valj/kapsula med točkama a in b (udi, vrvici)
+  const limb = (r, a, b, m, capsule = true) => {
+    const A = new THREE.Vector3(...a), Bv = new THREE.Vector3(...b), d = Bv.clone().sub(A), len = d.length();
+    const geo = capsule ? new THREE.CapsuleGeometry(r, Math.max(0.01, len - r), 2, 6) : new THREE.CylinderGeometry(r, r, len, 4);
+    const o = add(geo, m, A.clone().add(Bv).multiplyScalar(0.5).toArray());
+    o.quaternion.setFromUnitVectors(up, d.normalize());
+    return o;
+  };
+  // škripec na jeklenici in vrvici do pasu
+  add(new THREE.BoxGeometry(0.16, 0.2, 0.36), M.dark, [0, -0.06, 0]);
+  for (const s of [-1, 1]) limb(0.022, [s * 0.02, -0.12, 0], [s * 0.09, -1.62, 0.08], M.harness, false);
+  // glava s čelado in vratom
+  add(new THREE.SphereGeometry(0.12, 8, 6), M.skin, [0, -1.12, 0.04]);
+  add(new THREE.SphereGeometry(0.135, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2), M.helmet, [0, -1.09, 0.03]);
+  limb(0.05, [0, -1.22, 0.02], [0, -1.3, 0.01], M.skin);
+  // trup (jakna), rahlo nagnjen nazaj, in pas
+  const torso = add(new THREE.BoxGeometry(0.38, 0.5, 0.24), M.jacket, [0, -1.54, -0.02]);
+  torso.rotation.x = 0.12;
+  add(new THREE.BoxGeometry(0.4, 0.1, 0.27), M.harness, [0, -1.78, -0.02]);
+  // roke: od ramen do vrvic nad glavo
+  for (const s of [-1, 1]) {
+    limb(0.055, [s * 0.22, -1.34, 0], [s * 0.27, -1.08, 0.1], M.jacket);
+    limb(0.05, [s * 0.27, -1.08, 0.1], [s * 0.08, -0.86, 0.08], M.jacket);
+    add(new THREE.SphereGeometry(0.05, 6, 4), M.dark, [s * 0.075, -0.83, 0.08]);
+  }
+  // noge: stegna naprej v pasu, golenice navzdol, čevlji
+  for (const s of [-1, 1]) {
+    limb(0.075, [s * 0.11, -1.82, 0], [s * 0.12, -1.86, 0.44], M.pants);
+    limb(0.065, [s * 0.12, -1.86, 0.44], [s * 0.12, -2.2, 0.55], M.pants);
+    add(new THREE.BoxGeometry(0.11, 0.08, 0.24), M.dark, [s * 0.12, -2.24, 0.62]);
+  }
+  return g;
+}
+
 export function buildAerialways(city, terrain, elev0) {
   const group = new THREE.Group();
   group.name = 'aerialways';
@@ -61,14 +103,11 @@ export function buildAerialways(city, terrain, elev0) {
     }
 
     if (a.k === 'zip_line') {
-      // jezdec: telo in čelada, spuščanje traja ~70 s, nato premor
-      const rider = new THREE.Group();
-      const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.35, 0.9, 3, 6), new THREE.MeshLambertMaterial({ color: '#e4572e' }));
-      body.position.y = -1.6;
-      const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.3, 8, 6), new THREE.MeshLambertMaterial({ color: '#f2c14e' }));
-      helmet.position.y = -0.85;
-      rider.add(body, helmet);
+      // jezdec v sedečem pasu, obrnjen v smer vožnje; spuščanje traja ~70 s, nato premor
+      const rider = makeRider();
       rider.scale.setScalar(2.2); // »tiny« merilo: drugače ga od daleč ne vidimo
+      rider.rotation.order = 'YXZ'; // najprej nihanje okoli prečne osi, nato smer vožnje
+      rider.rotation.y = Math.atan2(B.x - A.x, B.z - A.z);
       rider.visible = false;
       group.add(rider);
       riders.push({ rider, cable, length: span, duration: 70, period: 120, offset: (a.n || '').length * 7 });
@@ -97,6 +136,9 @@ export function buildAerialways(city, terrain, elev0) {
         const i = Math.floor(f);
         tmp.lerpVectors(r.cable[i], r.cable[i + 1], f - i);
         r.rider.position.copy(tmp);
+        // nihanje: ob pospeševanju zaostaja (nazaj), ob zaviranju zaniha naprej, vmes rahlo guganje
+        const lean = u < 0.1 ? 0.22 * (1 - u / 0.1) : u > 0.9 ? -0.35 * Math.sin(Math.min(1, (u - 0.9) / 0.07) * Math.PI / 2) : 0;
+        r.rider.rotation.x = lean + 0.05 * Math.sin(phase * 1.9);
       }
     }
   };

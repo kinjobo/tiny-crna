@@ -101,7 +101,7 @@ map.on('load', () => {
   map.setLayerZoomRange('building', 0, 24);
   map.addSource('buildings-lidar', {
     type: 'geojson',
-    data: '/data/buildings-lidar.geojson',
+    data: `${import.meta.env.BASE_URL}data/buildings-lidar.geojson`,
     attribution: 'Oblika stavb: lidar <a href="https://gis.arso.gov.si/evode/profile.aspx?id=atlas_voda_Lidar@Arso">ARSO/GURS 2014–15</a>, obrisi © OpenStreetMap'
   });
   map.addLayer({

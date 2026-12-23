@@ -26,6 +26,8 @@ const geohubProxy = {
 };
 
 export default defineConfig({
+  // GitHub Pages streže iz podmape (/tiny-crna/): pot poda delovni tok prek BASE_PATH
+  base: process.env.BASE_PATH || '/',
   server: { proxy: geohubProxy },
   preview: { proxy: geohubProxy },
   build: {

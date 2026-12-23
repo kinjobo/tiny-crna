@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<gpx version="1.1" creator="Trailguide" xmlns="http://www.topografix.com/GPX/1/1" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:gpxtpx="http://www.garmin.com/xmlschemas/TrackPointExtension/v1" xsi:schemaLocation="http://www.topografix.com/GPX/1/1 http://www.topografix.com/GPX/1/1/gpx.xsd http://www.cluetrust.com/XML/GPXDATA/1/0 http://www.cluetrust.com/Schemas/gpxdata10.xsd http://www.garmin.com/xmlschemas/TrackPointExtension/v1 http://www.garmin.com/xmlschemas/TrackPointExtensionv1.xsd" xmlns:gpxdata="http://www.cluetrust.com/XML/GPXDATA/1/0">
+<metadata>
+<name>Zicna%20trail%201</name>
+<author><name>Jani Hercog</name></author>
+<copyright author="Trailguide"><year>2019</year></copyright>
+<keywords>trail,red</keywords>
+</metadata>
+<trk>
+<name>Zicna%20trail%201</name>
+<trkseg><trkpt lat="46.461364" lon="14.840354"><ele>872</ele></trkpt>
+<trkpt lat="46.461482" lon="14.840367"><ele>865</ele></trkpt>
+<trkpt lat="46.461558" lon="14.840405"><ele>862</ele></trkpt>
+<trkpt lat="46.461804" lon="14.84063"><ele>851</ele></trkpt>
+<trkpt lat="46.461865" lon="14.840719"><ele>848</ele></trkpt>
+<trkpt lat="46.461972" lon="14.840796"><ele>841</ele></trkpt>
+<trkpt lat="46.462234" lon="14.841415"><ele>828</ele></trkpt>
+<trkpt lat="46.462454" lon="14.842056"><ele>813</ele></trkpt>
+<trkpt lat="46.462556" lon="14.842472"><ele>804</ele></trkpt>
+<trkpt lat="46.462607" lon="14.842955"><ele>796</ele></trkpt>
+<trkpt lat="46.462636" lon="14.843058"><ele>793</ele></trkpt>
+<trkpt lat="46.462673" lon="14.843544"><ele>782</ele></trkpt>
+<trkpt lat="46.462723" lon="14.843823"><ele>776</ele></trkpt>
+<trkpt lat="46.462869" lon="14.844281"><ele>765</ele></trkpt>
+<trkpt lat="46.462959" lon="14.844491"><ele>760</ele></trkpt>
+<trkpt lat="46.463064" lon="14.844662"><ele>755</ele></trkpt>
+<trkpt lat="46.463332" lon="14.845031"><ele>741</ele></trkpt>
+<trkpt lat="46.463509" lon="14.845133"><ele>731</ele></trkpt>
+<trkpt lat="46.463624" lon="14.845221"><ele>724</ele></trkpt>
+<trkpt lat="46.463861" lon="14.845223"><ele>713</ele></trkpt>
+<trkpt lat="46.463911" lon="14.845239"><ele>711</ele></trkpt>
+<trkpt lat="46.463978" lon="14.845347"><ele>707</ele></trkpt>
+<trkpt lat="46.464442" lon="14.845521"><ele>691</ele></trkpt>
+<trkpt lat="46.464592" lon="14.845528"><ele>688</ele></trkpt>
+<trkpt lat="46.464678" lon="14.845581"><ele>686</ele></trkpt>
+<trkpt lat="46.464773" lon="14.845585"><ele>684</ele></trkpt>
+<trkpt lat="46.46506" lon="14.84546"><ele>683</ele></trkpt>
+<trkpt lat="46.465535" lon="14.845163"><ele>682</ele></trkpt>
+<trkpt lat="46.465727" lon="14.845108"><ele>679</ele></trkpt>
+<trkpt lat="46.466126" lon="14.845165"><ele>664</ele></trkpt>
+<trkpt lat="46.46619" lon="14.845136"><ele>661</ele></trkpt>
+<trkpt lat="46.466219" lon="14.844476"><ele>658</ele></trkpt>
+<trkpt lat="46.466266" lon="14.844231"><ele>653</ele></trkpt>
+<trkpt lat="46.466342" lon="14.844077"><ele>648</ele></trkpt>
+<trkpt lat="46.466372" lon="14.84391"><ele>645</ele></trkpt>
+<trkpt lat="46.466532" lon="14.84387"><ele>637</ele></trkpt>
+<trkpt lat="46.466603" lon="14.843819"><ele>634</ele></trkpt>
+<trkpt lat="46.466661" lon="14.843856"><ele>631</ele></trkpt>
+<trkpt lat="46.466723" lon="14.843845"><ele>628</ele></trkpt>
+<trkpt lat="46.466809" lon="14.843993"><ele>625</ele></trkpt>
+<trkpt lat="46.466869" lon="14.844191"><ele>624</ele></trkpt>
+<trkpt lat="46.466987" lon="14.844331"><ele>620</ele></trkpt>
+<trkpt lat="46.467057" lon="14.844331"><ele>617</ele></trkpt>
+<trkpt lat="46.467122" lon="14.84446"><ele>616</ele></trkpt>
+<trkpt lat="46.467275" lon="14.844546"><ele>612</ele></trkpt>
+<trkpt lat="46.467362" lon="14.844546"><ele>610</ele></trkpt>
+<trkpt lat="46.467482" lon="14.844615"><ele>607</ele></trkpt>
+<trkpt lat="46.467763" lon="14.844449"><ele>596</ele></trkpt>
+<trkpt lat="46.467826" lon="14.844286"><ele>592</ele></trkpt>
+<trkpt lat="46.467887" lon="14.84428"><ele>590</ele></trkpt>
+</trkseg>
+</trk>
+</gpx>

@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<gpx version="1.1" creator="Trailguide" xmlns="http://www.topografix.com/GPX/1/1" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:gpxtpx="http://www.garmin.com/xmlschemas/TrackPointExtension/v1" xsi:schemaLocation="http://www.topografix.com/GPX/1/1 http://www.topografix.com/GPX/1/1/gpx.xsd http://www.cluetrust.com/XML/GPXDATA/1/0 http://www.cluetrust.com/Schemas/gpxdata10.xsd http://www.garmin.com/xmlschemas/TrackPointExtension/v1 http://www.garmin.com/xmlschemas/TrackPointExtensionv1.xsd" xmlns:gpxdata="http://www.cluetrust.com/XML/GPXDATA/1/0">
+<metadata>
+<name>Zicna%20trail%202</name>
+<author><name>Jani Hercog</name></author>
+<copyright author="Trailguide"><year>2019</year></copyright>
+<keywords>trail,blue</keywords>
+</metadata>
+<trk>
+<name>Zicna%20trail%202</name>
+<trkseg><trkpt lat="46.463705" lon="14.845213"><ele>721</ele></trkpt>
+<trkpt lat="46.463781" lon="14.844792"><ele>718</ele></trkpt>
+<trkpt lat="46.463834" lon="14.844621"><ele>717</ele></trkpt>
+<trkpt lat="46.463953" lon="14.844033"><ele>711</ele></trkpt>
+<trkpt lat="46.464015" lon="14.84387"><ele>708</ele></trkpt>
+<trkpt lat="46.464084" lon="14.843781"><ele>705</ele></trkpt>
+<trkpt lat="46.464337" lon="14.844283"><ele>695</ele></trkpt>
+<trkpt lat="46.464365" lon="14.844288"><ele>694</ele></trkpt>
+<trkpt lat="46.46448" lon="14.844022"><ele>690</ele></trkpt>
+<trkpt lat="46.464585" lon="14.844"><ele>687</ele></trkpt>
+<trkpt lat="46.464626" lon="14.843952"><ele>686</ele></trkpt>
+<trkpt lat="46.464772" lon="14.843579"><ele>681</ele></trkpt>
+<trkpt lat="46.464801" lon="14.84355"><ele>681</ele></trkpt>
+<trkpt lat="46.464855" lon="14.843614"><ele>680</ele></trkpt>
+<trkpt lat="46.464901" lon="14.843735"><ele>680</ele></trkpt>
+<trkpt lat="46.465003" lon="14.843746"><ele>679</ele></trkpt>
+<trkpt lat="46.465281" lon="14.843862"><ele>676</ele></trkpt>
+<trkpt lat="46.465715" lon="14.843868"><ele>665</ele></trkpt>
+<trkpt lat="46.465838" lon="14.843882"><ele>662</ele></trkpt>
+<trkpt lat="46.465997" lon="14.843939"><ele>659</ele></trkpt>
+<trkpt lat="46.466139" lon="14.84392"><ele>654</ele></trkpt>
+<trkpt lat="46.466216" lon="14.843883"><ele>651</ele></trkpt>
+<trkpt lat="46.466425" lon="14.84387"><ele>642</ele></trkpt>
+</trkseg>
+</trk>
+</gpx>

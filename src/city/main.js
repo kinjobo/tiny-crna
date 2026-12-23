@@ -9,9 +9,14 @@ import { sunPosition, sunDirection } from './sun.js';
 import { initWeather } from './weather.js';
 import { buildLamps } from './lamps.js';
 import { createLabels } from './labels.js';
+import { buildSingletrails } from './singletrails.js';
+import { webcamLabels } from './webcams.js';
 import { buildAerialways } from './aerialways.js';
 import { buildTraffic, fmtTime } from './traffic.js';
 import { createPrecipitation, addSnowCover, precipFromCode } from './precip.js';
+import { buildStructures } from './structures.js';
+import { buildStadiums } from './stadium.js';
+import { buildRocks } from './rocks.js';
 
 const LAT = 46.4706, LON = 14.8505;
 const $ = id => document.getElementById(id);
@@ -70,16 +75,30 @@ async function load() {
   // vozni red nalagamo vzporedno (neobvezen; ob napaki poskusimo še dvakrat)
   const gtfsPromise = (async () => {
     for (let i = 0; i < 3; i++) {
-      try { const r = await fetch('/city/buses.json'); if (r.ok) return await r.json(); if (r.status === 404) return null; }
+      try { const r = await fetch(`${import.meta.env.BASE_URL}city/buses.json`); if (r.ok) return await r.json(); if (r.status === 404) return null; }
       catch (e) { console.warn('vozni red:', e.message); }
       await new Promise(res => setTimeout(res, 800 * (i + 1)));
     }
     return null;
   })();
-  city = await (await fetch('/city/city.json')).json();
-  const bin = async (file, Type) => new Type(await (await fetch(`/city/${file}`)).arrayBuffer());
-  const [terrainRaw, coverRaw, treesRaw] = await Promise.all([
-    bin(city.terrain.file, Uint16Array), bin(city.cover.file, Uint8Array), bin(city.trees.file, Int16Array)
+  city = await (await fetch(`${import.meta.env.BASE_URL}city/city.json`)).json();
+  // binarni sloj s preverjeno velikostjo (strežnik za manjkajočo datoteko lahko vrne kar index.html)
+  const bin = async (file, Type, bytes) => {
+    const r = await fetch(`${import.meta.env.BASE_URL}city/${file}`);
+    if (!r.ok) throw new Error(`${file}: HTTP ${r.status}`);
+    const buf = await r.arrayBuffer();
+    if (buf.byteLength !== bytes) throw new Error(`${file}: ${buf.byteLength} B namesto ${bytes} B`);
+    return new Type(buf);
+  };
+  // neobvezni sloji (skalovje, poseke, skale): brez njih se maketa vseeno naloži
+  const optional = (file, Type, bytes) => file ? bin(file, Type, bytes).catch(e => { console.warn(e.message); return null; }) : null;
+  const cells = city.cover.w * city.cover.h;
+  const [terrainRaw, coverRaw, treesRaw, rockRaw, clearRaw, rocksRaw] = await Promise.all([
+    bin(city.terrain.file, Uint16Array, city.terrain.w * city.terrain.h * 2), bin(city.cover.file, Uint8Array, cells),
+    bin(city.trees.file, Int16Array, city.trees.count * 12),
+    optional(city.cover.rock, Uint8Array, cells),
+    optional(city.cover.clear, Uint8Array, cells),
+    optional(city.rocks?.file, Int16Array, (city.rocks?.count ?? 0) * 8)
   ]);
   elev0 = city.terrain.zmin;
 
@@ -87,6 +106,8 @@ async function load() {
   await frame();
   terrain = new Terrain(city.terrain, terrainRaw, elev0);
   city.coverData = coverRaw;
+  city.rockData = rockRaw;
+  city.clearData = clearRaw;
   const ground = createGroundTexture(city, Math.min(4096, renderer.capabilities.maxTextureSize));
   ground.texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
   const terrainMesh = terrain.createMesh(ground.texture, ground.bounds);
@@ -98,21 +119,33 @@ async function load() {
   buildingsMesh = buildBuildings(city, terrain, elev0);
   addSnowCover(buildingsMesh.material, uSnow, 'buildings');
   scene.add(buildingsMesh);
+  const structures = buildStructures(city, terrain, elev0);
+  for (const m of new Set(structures.children.map(c => c.material))) addSnowCover(m, uSnow, `structures-${m.uuid}`);
+  scene.add(structures);
+  const stadiums = buildStadiums(city, terrain, elev0);
+  const stadiumMats = new Set();
+  stadiums.traverse(o => { if (o.isMesh) stadiumMats.add(o.material); });
+  for (const m of stadiumMats) addSnowCover(m, uSnow, `stadiums-${m.uuid}`);
+  scene.add(stadiums);
 
   stage(`Sadimo ${city.trees.count.toLocaleString('sl-SI')} dreves…`, 0.75);
   await frame();
   treesGroup = buildTrees(treesRaw, city.trees.count, terrain, elev0);
   for (const m of new Set(treesGroup.children.map(c => c.material))) addSnowCover(m, uSnow, `trees-${m.uuid}`, { lo: 0.15, hi: 0.6 });
   scene.add(treesGroup);
+  const rocksGroup = buildRocks(rocksRaw, terrain, elev0);
+  for (const m of new Set(rocksGroup.children.map(c => c.material))) addSnowCover(m, uSnow, 'rocks', { lo: 0.3, hi: 0.7 });
+  scene.add(rocksGroup);
   lampsGroup = buildLamps(city, terrain, elev0);
   scene.add(lampsGroup);
   aerialGroup = buildAerialways(city, terrain, elev0);
   scene.add(aerialGroup);
+  scene.add(buildSingletrails(city, terrain, elev0));
   // vozni red je neobvezen: brez njega vozijo le avtomobili
   const gtfs = await gtfsPromise;
   trafficGroup = buildTraffic(city, terrain, elev0, gtfs);
   scene.add(trafficGroup);
-  updateLabels = createLabels($('labels'), city, terrain, elev0, aerialGroup.userData.labels);
+  updateLabels = createLabels($('labels'), city, terrain, elev0, [...aerialGroup.userData.labels, ...webcamLabels(terrain, elev0, $('card'))], showBuilding);
   sunDirty = true; // nova geometrija: senčno karto narišemo znova
 
   stage('Prižigamo luči…', 0.95);
@@ -121,7 +154,12 @@ async function load() {
   const start = new THREE.Vector3(cx, terrain.heightAt(cx, cy) - elev0, -cy);
   controls.target.copy(start);
   const k = cd / 800;
-  camera.position.set(start.x - 380 * k, start.y + 520 * k, start.z + 520 * k);
+  // ?v=azimut,naklon (stopinje): od kod gleda kamera (0 = s severa, 90 = z vzhoda) in kako strmo
+  const [az, el] = (new URLSearchParams(location.search).get('v') || '').split(',').map(Number);
+  if (Number.isFinite(az) && Number.isFinite(el)) {
+    const d = 836 * k, h = d * Math.cos(el * Math.PI / 180);
+    camera.position.set(start.x + h * Math.sin(az * Math.PI / 180), start.y + d * Math.sin(el * Math.PI / 180), start.z - h * Math.cos(az * Math.PI / 180));
+  } else camera.position.set(start.x - 380 * k, start.y + 520 * k, start.z + 520 * k);
   controls.update();
   $('loader').classList.add('done');
   setTimeout(() => { $('loader').hidden = true; }, 450);
@@ -256,9 +294,28 @@ canvas.addEventListener('pointerup', e => {
   let hit = raycaster.intersectObject(buildingsMesh)[0];
   if (hit && terrainBlocks(hit.distance)) hit = undefined;
   const card = $('card');
+  card.classList.remove('card-wide');
   let bus = trafficGroup?.userData.pick(raycaster);
   if (bus && terrainBlocks(bus.distance)) bus = null;
-  if (bus && (!hit || bus.distance < hit.distance)) {
+  if (bus?.kind === 'vehicle' && (!hit || bus.distance < hit.distance)) {
+    const VEHICLE = { car: '🚗 Osebno vozilo', van: '🚐 Lahko tovorno vozilo', medium: '🚚 Srednje tovorno vozilo', heavy: '🚛 Težko tovorno vozilo', trailer: '🚛 Tovornjak s prikolico', semi: '🚛 Vlačilec', moto: '🏍️ Motorno kolo' };
+    const n = v => Math.round(v).toLocaleString('sl-SI');
+    card.innerHTML = bus.estimated ? `<button type="button" class="card-close" aria-label="Zapri">×</button>
+      <strong>${VEHICLE[bus.cls] || 'Vozilo'}</strong>
+      <span>${escapeHtml(bus.label)} · ${bus.toward === 'enosmerna' ? 'enosmerna ulica' : `vožnja ${bus.toward === 'doma' ? 'domov' : 'od doma'}`}</span>
+      <span>Ocena: ~${n(bus.units)} gospodinjstev ob ulici, ~${n(bus.pldp)} voženj na dan</span>
+      <span>Ta ura po tipičnem dnevnem poteku: ~${n(bus.rate)} vozil/h v obe smeri</span>
+      <span>Ulice niso števne: promet je ocenjen iz stavb ob ulici (kataster GURS, OSM)</span>` : `<button type="button" class="card-close" aria-label="Zapri">×</button>
+      <strong>${VEHICLE[bus.cls] || 'Vozilo'}</strong>
+      <span>${escapeHtml(bus.label)} · smer ${escapeHtml(bus.toward)}</span>
+      <span>Štetje ${bus.year} (števec ${escapeHtml(bus.counter)}): povprečno ${n(bus.pldp)} vozil na dan</span>
+      <span>Ta ura po tipičnem dnevnem poteku: ~${n(bus.rate)} vozil/h v obe smeri</span>
+      <span>Vir: DRSI, Prometne obremenitve (OPSI, CC BY 4.0); posamezna vozila so simulirana</span>`;
+    card.querySelector('.card-close').addEventListener('click', () => { card.hidden = true; });
+    card.hidden = false;
+    return;
+  }
+  if (bus && bus.t && (!hit || bus.distance < hit.distance)) {
     const stops = bus.t.filter(p => p[3]).map(p => `${escapeHtml(p[3])} ${fmtTime(p[2])}`).join(' · ');
     card.innerHTML = `<button type="button" class="card-close" aria-label="Zapri">×</button>
       <strong>🚌 ${escapeHtml(bus.r || '')} ${escapeHtml(bus.n || '')}</strong>
@@ -269,21 +326,51 @@ canvas.addEventListener('pointerup', e => {
     return;
   }
   if (!hit) { card.hidden = true; return; }
-  const bi = buildingAtFace(buildingsMesh, hit.faceIndex);
+  showBuilding(buildingAtFace(buildingsMesh, hit.faceIndex));
+});
+
+// kartica stavbe; če so v njej kraji (gostilna, TIC …), so na vrhu njihovi podatki
+function showBuilding(bi) {
+  const card = $('card');
+  card.classList.remove('card-wide');
   const b = city.buildings[bi];
   if (!b) return;
+  // del stavbe (zvonik, stolp, stopnica strehe): pokažemo kartico glavne stavbe z naslovom in kraji
+  if (b.part && b.parent != null) {
+    const pi = city.buildings.findIndex(o => o.id === b.parent && !o.part);
+    if (pi >= 0) return showBuilding(pi);
+  }
+  const places = (b.places || []).map(i => city.places[i]);
   const ROOF = { flat: 'ravna', shed: 'enokapnica', gable: 'dvokapnica', hip: 'štirikapnica', pyramid: 'piramidna' };
   const top = buildingsMesh.userData.tops[bi] ?? b.eave;
   const rows = [
-    b.name && `<strong>${escapeHtml(b.name)}</strong>`,
+    ...places.flatMap((pl, k) => [k > 0 && '<hr>', ...placeRows(pl)]),
+    places.length && '<hr>',
+    b.name && !places.some(pl => pl.name === b.name) && `<strong>${escapeHtml(b.name)}</strong>`,
     b.addr && `<span>${escapeHtml(b.addr)}</span>`,
-    `<span>Streha: ${ROOF[b.roof.t] || b.roof.t}${b.roof.src === 'osm' ? ' (ocena, brez lidarja)' : ' · iz lidarja'}</span>`,
+    (b.year || b.levels) && `<span>${[b.year && `Zgrajena ${b.year}`, b.levels && `etaž: ${b.levels}`].filter(Boolean).join(' · ')}</span>`,
+    `<span>Streha: ${ROOF[b.roof.t] || b.roof.t}${b.roof.src === 'kn' ? ' (ocena iz katastra stavb)' : b.roof.src === 'osm' ? ' (ocena, brez lidarja)' : ' · iz lidarja'}</span>`,
     `<span>Višina kapi: ${b.eave.toFixed(1)} m${b.roof.t !== 'flat' ? `, sleme do ~${top.toFixed(1)} m` : ''}</span>`
   ].filter(Boolean);
   card.innerHTML = `<button type="button" class="card-close" aria-label="Zapri">×</button>${rows.join('')}`;
   card.querySelector('.card-close').addEventListener('click', () => { card.hidden = true; });
   card.hidden = false;
-});
+}
+
+const hostOf = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return u; } };
+function placeRows(pl) {
+  return [
+    `<strong>${pl.icon || ''} ${escapeHtml(pl.name)}</strong>`,
+    `<span class="card-place">${escapeHtml(pl.kind)} · ${escapeHtml(pl.addr)}</span>`,
+    pl.offer && `<span>${escapeHtml(pl.offer)}</span>`,
+    pl.hours && `<span>🕒 ${escapeHtml(pl.hours)}</span>`,
+    pl.phone?.length && `<span>☎ ${pl.phone.map(t => `<a href="tel:+386${t.replace(/\D/g, '').replace(/^0/, '')}">${escapeHtml(t)}</a>`).join(', ')}</span>`,
+    pl.mail && `<span>✉ <a href="mailto:${escapeHtml(pl.mail)}">${escapeHtml(pl.mail)}</a></span>`,
+    pl.web && `<span>🔗 <a href="${escapeHtml(pl.web)}" target="_blank" rel="noopener">${escapeHtml(hostOf(pl.web))}</a></span>`,
+    `<span class="card-src">Vir: ${[...new Set((pl.src || []).map(hostOf))].map(escapeHtml).join(', ')} · stanje dec. 2026, pred obiskom preveri</span>`
+  ].filter(Boolean);
+}
+
 const escapeHtml = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 // --- gumbi ------------------------------------------------------------------------------------
@@ -325,8 +412,11 @@ renderer.setAnimationLoop(time => {
   const sw = sceneWeather();
   precip.userData.update(time / 1000, camera, controls.target, sw, Math.max(0.15, dayLight), dt);
   uSnow.value += (sw.cover - uSnow.value) * Math.min(1, dt * 0.5);
-  if (sw.storm && Math.random() < dt * 0.12) flash = 1;
-  if (flash > 0) { flash = Math.max(0, flash - dt * 6); hemi.intensity = hemiBase + flash * 2.5; }
+  if (!sw.storm) { flash = 0; hemi.intensity = hemiBase; }
+  else {
+    if (Math.random() < dt * 0.12) flash = 1;
+    if (flash > 0) { flash = Math.max(0, flash - dt * 6); hemi.intensity = hemiBase + flash * 2.5; }
+  }
   if (trafficGroup) {
     const d = sceneDate(), f = ljFields(d);
     const today = new Date(Date.UTC(f.year, f.month - 1, f.day)), prev = new Date(today.getTime() - 86400000);

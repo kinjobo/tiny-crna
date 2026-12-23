@@ -1,5 +1,5 @@
 // Padavine (dež, sneg) in snežna odeja.
-// Delci se premikajo v senčilniku (brez dela na CPE): položaji so ovita mreža v škatli okoli pogleda.
+// Delci so ovita mreža v škatli okoli pogleda; fazo premika sproti seštevamo na CPE.
 import * as THREE from 'three';
 
 const RAIN_COUNT = 14000;
@@ -10,13 +10,12 @@ const common = /* glsl */`
 uniform vec3 uCenter;
 uniform vec3 uSize;
 uniform float uTime;
+uniform vec3 uOffset;
 uniform float uSpeed;
 uniform vec2 uWind;
 attribute vec3 aBase;
-vec3 wrapped(vec3 base, float t) {
-  vec3 p = base;
-  p.y = fract(p.y - t * uSpeed / uSize.y);
-  p.xz = fract(p.xz + uWind * t / uSize.xz);
+vec3 wrapped(vec3 base) {
+  vec3 p = fract(base + uOffset);
   return uCenter + (p - 0.5) * uSize;
 }`;
 
@@ -25,7 +24,7 @@ function rainMaterial() {
     transparent: true, depthWrite: false, fog: false,
     uniforms: {
       uCenter: { value: new THREE.Vector3() }, uSize: { value: new THREE.Vector3(400, 300, 400) },
-      uTime: { value: 0 }, uSpeed: { value: 70 }, uWind: { value: new THREE.Vector2(3, 1) },
+      uTime: { value: 0 }, uOffset: { value: new THREE.Vector3() }, uSpeed: { value: 70 }, uWind: { value: new THREE.Vector2(3, 1) },
       uLen: { value: 4 }, uOpacity: { value: 0 }, uLight: { value: 1 }
     },
     vertexShader: `${common}
@@ -33,7 +32,7 @@ attribute float aEnd;
 uniform float uLen;
 varying float vEnd;
 void main() {
-  vec3 p = wrapped(aBase, uTime);
+  vec3 p = wrapped(aBase);
   // curek: zgornji konec je za dolžino curka više in malo proti vetru
   vec3 dir = normalize(vec3(uWind.x, -uSpeed, uWind.y));
   p -= dir * uLen * aEnd;
@@ -55,14 +54,14 @@ function snowMaterial() {
     transparent: true, depthWrite: false, fog: false,
     uniforms: {
       uCenter: { value: new THREE.Vector3() }, uSize: { value: new THREE.Vector3(400, 300, 400) },
-      uTime: { value: 0 }, uSpeed: { value: 6 }, uWind: { value: new THREE.Vector2(1, 0.5) },
+      uTime: { value: 0 }, uOffset: { value: new THREE.Vector3() }, uSpeed: { value: 6 }, uWind: { value: new THREE.Vector2(1, 0.5) },
       uPx: { value: 300 }, uFlake: { value: 0.5 }, uOpacity: { value: 0 }, uLight: { value: 1 }
     },
     vertexShader: `${common}
 uniform float uPx;
 uniform float uFlake;
 void main() {
-  vec3 p = wrapped(aBase, uTime);
+  vec3 p = wrapped(aBase);
   // rahlo zibanje kosmičev
   float ph = aBase.x * 61.0 + aBase.z * 17.0;
   p.x += sin(uTime * 0.9 + ph) * uSize.x * 0.004;
@@ -77,7 +76,7 @@ uniform float uLight;
 void main() {
   float d = length(gl_PointCoord - 0.5);
   if (d > 0.5) discard;
-  float a = smoothstep(0.5, 0.15, d);
+  float a = 1.0 - smoothstep(0.15, 0.5, d);
   gl_FragColor = vec4(mix(vec3(0.55, 0.6, 0.7), vec3(1.0), uLight), a * uOpacity);
 }`
   });
@@ -138,6 +137,11 @@ export function createPrecipitation() {
         u.uTime.value = seconds;
         u.uSpeed.value = speed * Math.max(1, scale * 0.6);
         u.uWind.value.set(wind * Math.max(1, scale * 0.6), wind * 0.4 * Math.max(1, scale * 0.6));
+        // Normalizirana faza ostane ob spremembi velikosti; hitrost vpliva le na novi korak.
+        const offset = u.uOffset.value;
+        offset.x = THREE.MathUtils.euclideanModulo(offset.x + u.uWind.value.x * dt / w, 1);
+        offset.y = THREE.MathUtils.euclideanModulo(offset.y - u.uSpeed.value * dt / h, 1);
+        offset.z = THREE.MathUtils.euclideanModulo(offset.z + u.uWind.value.y * dt / w, 1);
         u.uOpacity.value = amt;
         u.uLight.value = light;
       }
@@ -170,10 +174,11 @@ export function addSnowCover(material, uSnow, tag, { lo = 0.45, hi = 0.8, ground
   vec3 c = diffuseColor.rgb;
   float keep = 0.0;
   ${ground ? `
-  // voda (izrazito modra) ostane, ceste (sive, nenasičene) so splužene
+  // voda (izrazito modra) ostane, svetle tople ceste iz talne palete so splužene
   keep = smoothstep(0.06, 0.16, c.b - max(c.r, c.g));
-  float sat = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
-  keep = max(keep, 0.55 * (1.0 - smoothstep(0.03, 0.07, sat)) * step(0.35, c.g));` : ''}
+  // ceste so svetlejše od sivih območij (naselje, industrija, parkirišča: R <= 0,72 linearno), ki jih sneg pokrije
+  float road = smoothstep(0.74, 0.82, c.r) * step(c.g, c.r) * step(c.b, c.g);
+  keep = max(keep, 0.55 * road);` : ''}
   diffuseColor.rgb = mix(c, vec3(0.93, 0.95, 0.98), uSnow * up * 0.92 * (1.0 - keep));
 }`);
   };

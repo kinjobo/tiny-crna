@@ -8,6 +8,8 @@
     "build": "vite build",
     "preview": "vite preview --host 0.0.0.0",
     "lidar:buildings": "node scripts/lidar-buildings.mjs --download",
+    "city:gurs": "node scripts/city/gurs.mjs",
+    "city:ortho": "node scripts/city/ortho.mjs",
     "city:extract": "node --max-old-space-size=4096 scripts/city/extract.mjs",
     "city:build": "node --max-old-space-size=4096 scripts/city/build-city.mjs",
     "city:buses": "node scripts/city/buses.mjs --download"

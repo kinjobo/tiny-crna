@@ -39,6 +39,7 @@ button, input { font: inherit; }
 
 .card { position: relative; display: flex; flex-direction: column; gap: 4px; padding: 12px 34px 12px 12px; border-radius: 14px; background: #fff; border: 1px solid #e3e7df; font-size: 13px; }
 .card[hidden] { display: none; }
+.card .webcam { width: 100%; aspect-ratio: 16 / 9; border: 0; border-radius: 8px; background: #111; }
 .card strong { font: 700 15px Georgia, serif; }
 .card span { color: #4c6159; }
 .card-close { position: absolute; top: 6px; right: 6px; width: 26px; height: 26px; border: 0; border-radius: 50%; background: #f0f3ee; cursor: pointer; }
@@ -65,13 +66,30 @@ button, input { font: inherit; }
   text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 6px rgba(255,255,255,.8); }
 .lbl[hidden] { display: none; }
 .lbl-icon { margin-right: 4px; font-size: 11px; }
+.lbl-click { pointer-events: auto; cursor: pointer; }
+.lbl-click:hover { background: #fff; box-shadow: 0 1px 6px rgba(0,0,0,.3); }
 .lbl-place { font: 700 20px/1.1 Georgia, serif; letter-spacing: .02em; color: #1b2a24; }
 .lbl-peak { font: italic 600 13px/1.2 Georgia, serif; color: #4b3b2a; }
 .lbl-landmark { padding: 3px 8px; border-radius: 999px; background: rgba(255,255,255,.92); box-shadow: 0 1px 4px rgba(0,0,0,.18); text-shadow: none; }
 .lbl-poi { padding: 2px 7px; border-radius: 999px; background: rgba(255,255,255,.82); font-weight: 500; font-size: 11px; text-shadow: none; }
 .lbl-street { font: 500 11px/1.2 system-ui, sans-serif; color: #55615c; letter-spacing: .04em; }
 .lbl-water { font: italic 600 13px/1.2 Georgia, serif; color: #2f6d9a; }
+.lbl-trail { font: 600 11px/1.2 system-ui, sans-serif; }
+.lbl-trail-hike, .lbl-trail-ferrata { color: #a3161b; }
+.lbl-trail-mtb { color: #6d2a96; }
+.lbl-diff-blue { color: #1a56b3; }
+.lbl-diff-red { color: #b8161b; }
+.lbl-diff-black { color: #111; }
 .night .lbl { color: #e9eef8; text-shadow: 0 0 3px #0d1424, 0 0 6px rgba(13,20,36,.9); }
 .night .lbl-landmark, .night .lbl-poi { background: rgba(20,30,50,.85); color: #f3f1e6; }
 .night .lbl-water { color: #9cc6ea; }
+.night .lbl-trail-hike, .night .lbl-trail-ferrata { color: #ffb3b0; }
+.night .lbl-trail-mtb { color: #dcb6f5; }
+.night .lbl-diff-blue { color: #a9c8ff; }
+.night .lbl-diff-red { color: #ffb0ae; }
+.night .lbl-diff-black { color: #f2f2f2; }
 .night .lbl-peak { color: #e4d5bf; }
+.card a { color: #2d6a4f; }
+.card .card-place { color: #23362f; }
+.card .card-src { font-size: 11px; color: #7c8c85; }
+.card hr { width: 100%; margin: 4px 0; border: 0; border-top: 1px solid #e3e7df; }
