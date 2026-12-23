@@ -16,7 +16,7 @@ import { footprints, matchOsm, pointInRing } from './footprints.mjs';
 import { PLACES } from './places.mjs';
 import { loadOrtho, seen } from './ortho-data.mjs';
 import { driveways } from './driveways.mjs';
-import { DETAIL, STRUCTURES } from './corrections.mjs';
+import { DEMOLISHED, DETAIL, STRUCTURES } from './corrections.mjs';
 
 const TERRAIN_RES = 6;   // m, mreža za izris terena
 const COVER_RES = 4;     // m, maska krošenj za talno teksturo
@@ -228,7 +228,7 @@ const lidarSrc = bMeta.sources || { arso: 1 };
 const LIDAR_YEAR = lidarSrc.arso ? 2014 : 2023; // novejših stavb lidar ne pozna
 const metaById = new Map(bMeta.buildings.map(m => [m.id, m]));
 const buildings = [];
-const stats = { lidar: 0, kn: 0, osm: 0, osmDropped: 0, parts: 0, split: 0, stepped: 0, gone: 0 };
+const stats = { lidar: 0, kn: 0, osm: 0, osmDropped: 0, parts: 0, split: 0, stepped: 0, gone: 0, manual: 0 };
 const types = {};
 
 // obris relativno na sidro, tla (najnižja točka modela tal ob obrisu), razpon tal in lidarske točke obrisa
@@ -286,6 +286,7 @@ function emit(f, p, fit, kn, meta) {
 for (const m of bMeta.buildings) {
   const f = byId.get(m.id);
   if (!f) continue;
+  if (DEMOLISHED.includes(f.id)) { stats.manual++; continue; } // ročno: stavbe ni več
   if (f.src === 'osm' && f.knCover >= 0.3) continue; // isto stavbo že ima kataster (ali je njen del, glej spodaj)
   const p = prepare(f);
   const kn = f.kn;
@@ -385,7 +386,7 @@ const places = [];
   }
   log(`kraji: ${places.length}/${PLACES.length}`);
 }
-log(`stavb: ${buildings.length} (kataster ${knList.length}, od tega z OSM imenom/vrsto ${knList.filter(k => k.match).length}, razdeljenih na OSM dele ${stats.split}, stopničastih ${stats.stepped}; samo OSM ${stats.osm}, zavrženih OSM ${stats.osmDropped}; strehe iz lidarja ${stats.lidar}, iz katastra ${stats.kn}, porušenih (ni v lidarju) ${stats.gone}, stolpov ${stats.parts}) ${JSON.stringify(types)}`);
+log(`stavb: ${buildings.length} (kataster ${knList.length}, od tega z OSM imenom/vrsto ${knList.filter(k => k.match).length}, razdeljenih na OSM dele ${stats.split}, stopničastih ${stats.stepped}; samo OSM ${stats.osm}, zavrženih OSM ${stats.osmDropped}; strehe iz lidarja ${stats.lidar}, iz katastra ${stats.kn}, porušenih (ni v lidarju) ${stats.gone}, ročno odstranjenih ${stats.manual}, stolpov ${stats.parts}) ${JSON.stringify(types)}`);
 
 // --- OSM ---------------------------------------------------------------------------------------------
 const features = osmFeatures(osm);

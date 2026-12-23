@@ -7,6 +7,11 @@ export const OSM_CLOSED = [
   'Pri Drofelniku' // Center 37, gostilna zaprta že več let (2026-12-23)
 ];
 
+// Stavbe, ki jih ni več, a jih lidar 2023 še vidi ali jih ima le OSM (stari uvoz katastra): id iz OSM ali katastra
+export const DEMOLISHED = [
+  454494793 // stavba za Hišo Matevž (Center 104), podrta; v katastru je ni več (sporočil uporabnik, 2026-12-23)
+];
+
 export const STRUCTURES = [
   // Podpeca: za hišo je namesto drevesa terasa z nadstreškom in rastlinjak
   { k: 'canopy', x0: 488252.3, y0: 148983.1, x1: 488257.5, y1: 148986.5, h: 2.6 },

@@ -14,6 +14,11 @@ export const PLACES = [
     phone: ['02 82 39 750', '031 429 501'], web: 'https://www.facebook.com/resergos/', src: [VISIT(214869), CRNA]
   },
   {
+    name: 'Hiša Matevž', kind: 'gostilna in prenočišča', icon: '🍽', addr: 'Center 104',
+    offer: 'Prenovljena gostilna Pri Matevžu (od leta 1850): domače jedi, koroške posebnosti, meniji za skupine; 16 sob z zajtrkom.',
+    phone: ['031 66 44 55'], mail: 'info@hisamatevz.si', web: 'https://hisamatevz.si/', src: ['https://hisamatevz.si/kulinarika/']
+  },
+  {
     name: 'Okrepčevalnica & Picerija Kurnik', kind: 'okrepčevalnica in picerija', icon: '🍕', addr: 'Center 20',
     offer: 'Okrepčevalnica s pico in kavo v središču kraja.',
     hours: 'pon–čet 8:00–21:00; pet–sob 10:00–23:30; ned 10:00–18:00',
