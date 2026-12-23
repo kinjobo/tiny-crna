@@ -2,6 +2,11 @@
 // stavb. Obrisi so odčitani z ortofota DOF 2023 (GURS) ob opisu domačinov. Koordinate D96/TM.
 // Drevesa iz lidarja, ki stojijo na mestu takšnega objekta, model odstrani.
 //   k: 'canopy' (nadstrešek: streha na stebrih) ali 'greenhouse' (rastlinjak); h: višina v m
+// Lokali, ki jih OSM še navaja, a jih ni več (sporočil uporabnik): ime in vrsta se ne prevzameta ne za stavbo ne za napis
+export const OSM_CLOSED = [
+  'Pri Drofelniku' // Center 37, gostilna zaprta že več let (2026-12-23)
+];
+
 export const STRUCTURES = [
   // Podpeca: za hišo je namesto drevesa terasa z nadstreškom in rastlinjak
   { k: 'canopy', x0: 488252.3, y0: 148983.1, x1: 488257.5, y1: 148986.5, h: 2.6 },

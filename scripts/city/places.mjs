@@ -20,10 +20,6 @@ export const PLACES = [
     phone: ['02 82 39 750', '031 429 501'], web: 'https://www.facebook.com/resergos/', src: [VISIT(214869), CRNA]
   },
   {
-    name: 'Pri Drofelniku', kind: 'gostilna', icon: '🍽', addr: 'Center 37',
-    hours: 'pon–čet 8:00–23:00; pet–sob 8:00–2:00; ned in prazniki 9:00–22:00', src: ['OpenStreetMap']
-  },
-  {
     name: 'Okrepčevalnica & Picerija Kurnik', kind: 'okrepčevalnica in picerija', icon: '🍕', addr: 'Center 20',
     offer: 'Okrepčevalnica in picerija.',
     phone: ['064 231 003', '070 286 071'], src: [CRNA]

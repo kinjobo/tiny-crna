@@ -1,5 +1,7 @@
 // Pretvorba OSM elementov v lokalne koordinate modela (m, x proti vzhodu, y proti severu, izhodišče ORIGIN).
 import { AREA, ORIGIN } from './config.mjs';
+import { OSM_CLOSED } from './corrections.mjs';
+const closed = t => OSM_CLOSED.includes(t.name);
 import { toD96TM } from '../../src/map/geohub.js';
 
 const r1 = v => Math.round(v * 10) / 10;
@@ -89,7 +91,7 @@ export function osmFeatures(osm) {
       if (!inArea(p)) continue;
       const kind = t.highway === 'street_lamp' ? 'lamp' : t.highway === 'bus_stop' ? 'bus_stop' : t.natural === 'peak' ? 'peak'
         : t.place ? 'place' : t.amenity || t.tourism || t.leisure || t.historic || t.man_made || null;
-      if (kind) pois.push({ k: kind, n: t.name || undefined, ele: t.ele ? Number(t.ele) : undefined, p });
+      if (kind && !closed(t)) pois.push({ k: kind, n: t.name || undefined, ele: t.ele ? Number(t.ele) : undefined, p });
     }
   }
   // večja območja najprej, da manjša (npr. igrišče v parku) prekrijejo večja
@@ -100,10 +102,11 @@ export function osmFeatures(osm) {
 
 export function buildingMeta(e) {
   const t = e.tags || {};
+  const gone = closed(t);
   return {
     type: t.building,
-    name: t.name || undefined,
-    amenity: t.amenity || undefined,
+    name: (!gone && t.name) || undefined,
+    amenity: (!gone && t.amenity) || undefined,
     levels: t['building:levels'] ? Number(t['building:levels']) : undefined,
     addr: t['addr:street'] ? `${t['addr:street']} ${t['addr:housenumber'] || ''}`.trim() : undefined
   };
