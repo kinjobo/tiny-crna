@@ -15,6 +15,7 @@ import { buildAerialways } from './aerialways.js';
 import { buildTraffic, fmtTime } from './traffic.js';
 import { createPrecipitation, addSnowCover, precipFromCode } from './precip.js';
 import { buildStructures } from './structures.js';
+import { buildStadiums } from './stadium.js';
 import { buildRocks } from './rocks.js';
 
 const LAT = 46.4706, LON = 14.8505;
@@ -121,6 +122,11 @@ async function load() {
   const structures = buildStructures(city, terrain, elev0);
   for (const m of new Set(structures.children.map(c => c.material))) addSnowCover(m, uSnow, `structures-${m.uuid}`);
   scene.add(structures);
+  const stadiums = buildStadiums(city, terrain, elev0);
+  const stadiumMats = new Set();
+  stadiums.traverse(o => { if (o.isMesh) stadiumMats.add(o.material); });
+  for (const m of stadiumMats) addSnowCover(m, uSnow, `stadiums-${m.uuid}`);
+  scene.add(stadiums);
 
   stage(`Sadimo ${city.trees.count.toLocaleString('sl-SI')} dreves…`, 0.75);
   await frame();

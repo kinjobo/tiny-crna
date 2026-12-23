@@ -54,6 +54,8 @@ function collect(city, onBuilding) {
     for (let i = 0; i < b.fp.length; i += 2) { cx += b.fp[i]; cy += b.fp[i + 1]; }
     add(b.name, 'landmark', 70, b.anchor[0] + cx / n, b.anchor[1] + cy / n, b.eave + 6, 3000, /cerkev|kapel/i.test(b.name) ? '✝' : '★', b.places ? open(b.id) : undefined);
   }
+  // stadioni
+  for (const s of city.stadiums || []) add(s.name, 'landmark', 65, s.c[0], s.c[1], 12, 2500, '⚽');
   // kraji s kartico (gostilne, TIC, občina …): klik odpre kartico stavbe
   for (const pl of places) add(pl.name, 'poi', 52, pl.p[0], pl.p[1], pl.lift, 1800, pl.icon, open(pl.b));
   // ulice in zaselki: najdaljši odsek z istim imenom

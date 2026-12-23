@@ -16,7 +16,7 @@ import { footprints, matchOsm, pointInRing } from './footprints.mjs';
 import { PLACES } from './places.mjs';
 import { loadOrtho, seen } from './ortho-data.mjs';
 import { driveways } from './driveways.mjs';
-import { DEMOLISHED, DETAIL, STRUCTURES } from './corrections.mjs';
+import { DEMOLISHED, DETAIL, STADIUMS, STRUCTURES } from './corrections.mjs';
 
 const TERRAIN_RES = 6;   // m, mreža za izris terena
 const COVER_RES = 4;     // m, maska krošenj za talno teksturo
@@ -121,10 +121,19 @@ for (let y = 1; y < H - 1; y++) {
 log(`dreves: ${trees.length} (iglavcev ${trees.filter(t => t[5]).length})`);
 
 // --- novejše stanje iz ortofota DOF 2023 in ročnih popravkov ----------------------------------------
+// točka (D96) na stezi ali igrišču stadiona ali na tribuni, z robom m
+function inStadium(s, X, Y, m) {
+  const a = s.ang * Math.PI / 180, dx = X - s.c[0], dy = Y - s.c[1];
+  const u = dx * Math.cos(a) + dy * Math.sin(a), v = -dx * Math.sin(a) + dy * Math.cos(a);
+  const t = s.track;
+  if (t ? Math.hypot(Math.max(0, Math.abs(u) - t.half), v) <= t.r + m
+    : Math.hypot(Math.max(0, Math.abs(u) - s.grass[0] / 2), Math.max(0, Math.abs(v) - s.grass[1] / 2)) <= m) return true;
+  return s.stands.some(st => u >= st.u0 - m && u <= st.u1 + m && v >= Math.min(st.v0, st.v1) - m && v <= Math.max(st.v0, st.v1) + m);
+}
 // Drevo iz lidarja odstranimo, če ga ortofoto 2023 ne kaže več (posek, nova gradnja): v krogu
 // krošnje, povečanem za radialni zamik visokih krošenj na ortofotu (0,3 h), je drevja manj kot 20 %
 // prepoznanih slikovnih točk, prepoznanih (ne v senci) pa je vsaj 30 %. Odstranimo tudi drevesa na mestu
-// ročno dodanih objektov (corrections.mjs).
+// ročno dodanih objektov in stadionov (corrections.mjs).
 const ortho = loadOrtho();
 if (!ortho) log('ortofota DOF 2023 ni (npm run city:ortho): drevesa ostanejo po lidarju');
 const nearRect = (X, Y, s, pad) => Math.hypot(Math.max(s.x0 - X, 0, X - s.x1), Math.max(s.y0 - Y, 0, Y - s.y1)) <= pad;
@@ -135,7 +144,7 @@ const removed = [];
   for (const t of trees) {
     const [lx, ly, , h, r] = t, X = lx + ORIGIN[0], Y = ly + ORIGIN[1];
     let out = false;
-    if (STRUCTURES.some(s => nearRect(X, Y, s, 1 + 0.5 * r))) { out = true; struct++; }
+    if (STRUCTURES.some(s => nearRect(X, Y, s, 1 + 0.5 * r)) || STADIUMS.some(s => inStadium(s, X, Y, 1 + 0.5 * r))) { out = true; struct++; }
     else if (ortho) {
       const d = ortho.disk(X, Y, Math.max(2, r) + 0.3 * h), n = seen(d);
       if (n >= 0.3 * d.cap && d.tree < 0.2 * n) { out = true; gone++; }
@@ -515,6 +524,8 @@ const city = {
   structures: STRUCTURES.map(s => ({
     k: s.k, c: [r1((s.x0 + s.x1) / 2 - ORIGIN[0]), r1((s.y0 + s.y1) / 2 - ORIGIN[1])], size: [r1(s.x1 - s.x0), r1(s.y1 - s.y0)], h: s.h
   })),
+  // stadioni (corrections.mjs): c lokalno, ang v radianih, mere v m (glej STADIUMS)
+  stadiums: STADIUMS.map(s => ({ name: s.name, c: [r1(s.c[0] - ORIGIN[0]), r1(s.c[1] - ORIGIN[1])], ang: s.ang * Math.PI / 180, grass: s.grass, pitch: s.pitch, track: s.track, stands: s.stands })),
   osm: features,
   // markirane poti iz OSM in singletraili iz GPX: lines [{ k: 'hike' | 'mtb' | 'ferrata', n?, d? (blue|red|black), pts }], labels [{ k, n, d?, p }]
   trails,

@@ -18,6 +18,23 @@ export const STRUCTURES = [
   { k: 'greenhouse', x0: 488258.3, y0: 148984.8, x1: 488260.3, y1: 148986.4, h: 2.2 }
 ];
 
+// Stadioni: mere izmerjene na ortofotu DOF 2023 (rdeča tartanska steza, trava), OSM ima le pravokotnik.
+//   c: središče (D96), ang: smer daljše osi v stopinjah od vzhoda proti severu; grass: travnati pravokotnik [dolžina, širina];
+//   pitch: nogometno igrišče znotraj trave (črte); track: atletska steza (half: pol dolžine ravnine, r: zunanji polmer
+//   zavoja, lanes: število prog, lane: širina proge); stands: tribune v sistemu stadiona (u vzdolž osi, v počez, od središča),
+//   v0 rob pri igrišču, v1 zadnji rob, rows: vrste sedežev, roof: višina strehe zadaj (0 = brez strehe), k: 'stand' | 'bench'
+export const STADIUMS = [
+  {
+    name: 'Stadion NK Peca', osm: 305435317, c: [487913.7, 147634.5], ang: 24.0,
+    grass: [104, 65], pitch: [100, 60],
+    track: { half: 44.2, r: 39.5, lanes: 4, lane: 1.22 },
+    stands: [
+      { k: 'stand', u0: 12, u1: 32, v0: 42, v1: 48, rows: 5, roof: 5.2 },
+      { k: 'bench', u0: -34, u1: 6, v0: 42.4, v1: 44.6, rows: 2, roof: 0 }
+    ]
+  }
+];
+
 // Podrobni teren (1 m namesto 6 m) iz tal lidarja, kjer mreža 6 m zabriše pomembne oblike (terase, oporni zidovi).
 // Pravokotnik se razširi na celice mreže terena; rob se zvezno spoji z grobo mrežo. Koordinate D96/TM.
 export const DETAIL = [
