@@ -329,6 +329,11 @@ function showBuilding(bi) {
   card.classList.remove('card-wide');
   const b = city.buildings[bi];
   if (!b) return;
+  // del stavbe (zvonik, stolp, stopnica strehe): pokažemo kartico glavne stavbe z naslovom in kraji
+  if (b.part && b.parent != null) {
+    const pi = city.buildings.findIndex(o => o.id === b.parent && !o.part);
+    if (pi >= 0) return showBuilding(pi);
+  }
   const places = (b.places || []).map(i => city.places[i]);
   const ROOF = { flat: 'ravna', shed: 'enokapnica', gable: 'dvokapnica', hip: 'štirikapnica', pyramid: 'piramidna' };
   const top = buildingsMesh.userData.tops[bi] ?? b.eave;

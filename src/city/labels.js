@@ -21,6 +21,8 @@ function pointAlong(pts, frac) {
   return pts.at(-1);
 }
 
+const placeGroup = pl => (pl.kind === 'TIC' ? 'info' : /gostil|restavr|kavar|picer|okrep|slaščič|bar/i.test(pl.kind) ? 'food' : null);
+
 function collect(city, onBuilding) {
   const items = [];
   const add = (text, cls, priority, x, y, lift, maxDist, icon, onClick) => {
@@ -33,8 +35,9 @@ function collect(city, onBuilding) {
   const open = id => (onBuilding && index.has(id) ? () => onBuilding(index.get(id)) : undefined);
   for (const p of city.osm.pois) {
     const [x, y] = p.p;
-    // gostinski in podobni POI iz OSM, ki jih pokrije kraj s kartico, izpustimo
-    if (/restaurant|cafe|information|library|fast_food|bar|pub/.test(p.k) && places.some(pl => Math.hypot(pl.p[0] - x, pl.p[1] - y) < 40)) continue;
+    // POI iz OSM, ki ga pokrije kraj s kartico iste vrste (gostinstvo, TIC), izpustimo; druge (knjižnica …) pustimo
+    const group = /restaurant|cafe|fast_food|bar|pub/.test(p.k) ? 'food' : p.k === 'information' && p.n === 'TIC' ? 'info' : null;
+    if (group && places.some(pl => placeGroup(pl) === group && Math.hypot(pl.p[0] - x, pl.p[1] - y) < 40)) continue;
     if (p.k === 'place' && p.n) add(p.n, 'place', 100, x, y, 30, 1e9);
     else if (p.k === 'peak' && p.n) add(`${p.n}${p.ele ? ` · ${Math.round(p.ele)} m` : ''}`, 'peak', 80, x, y, 6, 1e9, '▲');
     else if (p.k === 'information' && p.n === 'TIC') add('Turistično-informacijski center', 'poi', 50, x, y, 4, 1800, 'ℹ');

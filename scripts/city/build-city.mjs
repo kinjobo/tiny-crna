@@ -274,7 +274,7 @@ function emit(f, p, fit, kn, meta) {
   for (const part of fit?.parts || []) {
     stats.parts++;
     buildings.push({
-      id: f.id * 10 + (f.id < 0 ? -1 : 1) * (stats.parts % 10), part: true, anchor, z0,
+      id: f.id * 10 + (f.id < 0 ? -1 : 1) * (stats.parts % 10), part: true, parent: f.id, anchor, z0,
       fp: part.fp.flatMap(([x, y]) => [r1(x), r1(y)]),
       roof: { t: 'pyramid', p: part.planes.map(r4) },
       eave: r1(part.eave), type: 'tower', name: meta.name
@@ -336,11 +336,21 @@ const places = [];
   });
   const containing = (x, y) => main.find(({ ring, bbox: [x0, y0, x1, y1] }) => x >= x0 && x <= x1 && y >= y0 && y <= y1 && pointInRing(x, y, ring));
   // točka hišne številke je včasih tik ob obrisu: vzamemo najbližjo stavbo do 12 m
+  const ringDist = (x, y, ring) => {
+    let d = Infinity;
+    for (let i = 0, k = ring.length - 1; i < ring.length; k = i++) {
+      const [ax, ay] = ring[k], [bx, by] = ring[i], dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy;
+      const t = L ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L)) : 0;
+      d = Math.min(d, Math.hypot(x - ax - t * dx, y - ay - t * dy));
+    }
+    return d;
+  };
   const near = (x, y, lim = 12) => {
     let best, bd = lim;
     for (const m of main) {
       const [x0, y0, x1, y1] = m.bbox;
-      const d = Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(y0 - y, 0, y - y1));
+      if (Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(y0 - y, 0, y - y1)) >= bd) continue;
+      const d = ringDist(x, y, m.ring);
       if (d < bd) { bd = d; best = m; }
     }
     return best;

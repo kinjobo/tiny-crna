@@ -122,7 +122,8 @@ function naslovi(zipBuf) {
 export function loadGurs() {
   const file = name => new URL(name, DIR);
   if (!existsSync(file('stavbe.json')) || !existsSync(file('svetila.json'))) throw new Error('Ni podatkov GURS: zaženi npm run city:gurs');
-  const naslovi = existsSync(file('naslovi.json')) ? JSON.parse(readFileSync(file('naslovi.json'), 'utf8')) : [];
+  if (!existsSync(file('naslovi.json'))) throw new Error('Ni registra naslovov GURS: zaženi npm run city:gurs');
+  const naslovi = JSON.parse(readFileSync(file('naslovi.json'), 'utf8'));
   return { stavbe: JSON.parse(readFileSync(file('stavbe.json'), 'utf8')), svetila: JSON.parse(readFileSync(file('svetila.json'), 'utf8')), naslovi };
 }
 
