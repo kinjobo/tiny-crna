@@ -15,6 +15,7 @@ import { loadGurs } from './gurs.mjs';
 import { footprints, matchOsm, pointInRing } from './footprints.mjs';
 import { PLACES } from './places.mjs';
 import { loadOrtho, seen } from './ortho-data.mjs';
+import { driveways } from './driveways.mjs';
 import { DETAIL, STRUCTURES } from './corrections.mjs';
 
 const TERRAIN_RES = 6;   // m, mreža za izris terena
@@ -227,7 +228,7 @@ const lidarSrc = bMeta.sources || { arso: 1 };
 const LIDAR_YEAR = lidarSrc.arso ? 2014 : 2023; // novejših stavb lidar ne pozna
 const metaById = new Map(bMeta.buildings.map(m => [m.id, m]));
 const buildings = [];
-const stats = { lidar: 0, kn: 0, osm: 0, osmDropped: 0, parts: 0, split: 0, stepped: 0 };
+const stats = { lidar: 0, kn: 0, osm: 0, osmDropped: 0, parts: 0, split: 0, stepped: 0, gone: 0 };
 const types = {};
 
 // obris relativno na sidro, tla (najnižja točka modela tal ob obrisu), razpon tal in lidarske točke obrisa
@@ -288,6 +289,13 @@ for (const m of bMeta.buildings) {
   if (f.src === 'osm' && f.knCover >= 0.3) continue; // isto stavbo že ima kataster (ali je njen del, glej spodaj)
   const p = prepare(f);
   const kn = f.kn;
+  // stavba iz katastra, starejša od lidarja, brez ene same točke strehe (razred 6): porušena (lidar CLSS je sneman
+  // po poplavah 2023, kataster porušenih stavb ne odstrani sproti)
+  if (kn && lidarSrc.clss && !lidarSrc.arso && !(kn.year > LIDAR_YEAR)) {
+    let roof = false;
+    for (let i = 3; i < p.pts.length && !roof; i += 4) roof = p.pts[i] === 6;
+    if (!roof) { stats.gone++; continue; }
+  }
   const fit = kn && kn.year > LIDAR_YEAR ? null : fitOf(p);
   if (f.src === 'osm' && !(fit && fit.coverage >= 0.4)) { stats.osmDropped++; continue; }
   // Kompleks, ki ga OSM deli na več stavb (hale, krila): če ena streha lidarja ne pojasni, zgradimo
@@ -366,7 +374,7 @@ const places = [];
   for (const [b, list] of inB) b.addr = list.sort((p, q) => numOf(p) - numOf(q)).join(', ');
   log(`naslovi GURS: ${gurs.naslovi.length}, v obrisih ${[...inB.values()].reduce((s, l) => s + l.length, 0)}, stavb z naslovom ${buildings.filter(b => b.addr).length}`);
   for (const pl of PLACES) {
-    const hit = byAddr.get(pl.addr);
+    const hit = byAddr.get(pl.at || pl.addr);
     if (!hit || hit.x < AREA[0] - ORIGIN[0] || hit.x > AREA[2] - ORIGIN[0] || hit.y < AREA[1] - ORIGIN[1] || hit.y > AREA[3] - ORIGIN[1]) { log(`kraj ${pl.name} (${pl.addr}): ${hit ? 'zunaj makete' : 'naslova ni v registru'}`); continue; }
     const b = hit.m?.b;
     const i = places.length;
@@ -377,7 +385,7 @@ const places = [];
   }
   log(`kraji: ${places.length}/${PLACES.length}`);
 }
-log(`stavb: ${buildings.length} (kataster ${knList.length}, od tega z OSM imenom/vrsto ${knList.filter(k => k.match).length}, razdeljenih na OSM dele ${stats.split}, stopničastih ${stats.stepped}; samo OSM ${stats.osm}, zavrženih OSM ${stats.osmDropped}; strehe iz lidarja ${stats.lidar}, iz katastra ${stats.kn}, stolpov ${stats.parts}) ${JSON.stringify(types)}`);
+log(`stavb: ${buildings.length} (kataster ${knList.length}, od tega z OSM imenom/vrsto ${knList.filter(k => k.match).length}, razdeljenih na OSM dele ${stats.split}, stopničastih ${stats.stepped}; samo OSM ${stats.osm}, zavrženih OSM ${stats.osmDropped}; strehe iz lidarja ${stats.lidar}, iz katastra ${stats.kn}, porušenih (ni v lidarju) ${stats.gone}, stolpov ${stats.parts}) ${JSON.stringify(types)}`);
 
 // --- OSM ---------------------------------------------------------------------------------------------
 const features = osmFeatures(osm);
@@ -417,6 +425,18 @@ const traffic = trafficLinks(await loadCounts(), features.roads);
 if (traffic) log(`promet (${traffic.source}): ${traffic.links.map(l => `${l.label} ${l.pldp} vozil/dan, ${l.length} m`).join('; ')}`);
 // ocenjen promet po ulicah (stanovanja ob ulici) in parkirani avtomobili
 const local = localTraffic(features.roads, buildings, features.areas);
+// ocenjeni dovozi do hiš (po parkiranju, da avtomobili lahko stojijo na dovozu)
+{
+  // delež utrjene površine (sivo, makadam) po ortofotu v krogu 1,5 m; null = senca, undefined = izven ortofota
+  const surface = ortho && ((x, y) => {
+    const d = ortho.disk(x + ORIGIN[0], y + ORIGIN[1], 1.5), n = seen(d);
+    if (!d.cap) return undefined;
+    return n < 0.3 * d.cap ? null : (d.grey + d.soil) / n;
+  });
+  const dw = driveways(features.roads, buildings, (x, y) => groundAt(x + ORIGIN[0], y + ORIGIN[1]), surface || undefined);
+  features.roads.push(...dw.roads);
+  log(`dovozi (ocena): ${dw.roads.length}; brez dovoza: ob cesti ${dw.skipped.touch}, predaleč ${dw.skipped.far}, čez stavbo ${dw.skipped.cross}, prestrmo ${dw.skipped.steep}, po ortofotu le trata/gozd ${dw.skipped.grass}`);
+}
 log(`ulični promet (ocena): ${local.links.length} ulic, ${local.units} stanovanj, ${local.links.reduce((s, l) => s + l.pldp, 0)} voženj/dan; parkiranih mest ${local.parked.length} (ob hišah ${local.parked.filter(p => p.k === 'home').length})`);
 
 // --- skalni izdanki ----------------------------------------------------------------------------------
