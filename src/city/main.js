@@ -75,16 +75,16 @@ async function load() {
   // vozni red nalagamo vzporedno (neobvezen; ob napaki poskusimo še dvakrat)
   const gtfsPromise = (async () => {
     for (let i = 0; i < 3; i++) {
-      try { const r = await fetch('/city/buses.json'); if (r.ok) return await r.json(); if (r.status === 404) return null; }
+      try { const r = await fetch(`${import.meta.env.BASE_URL}city/buses.json`); if (r.ok) return await r.json(); if (r.status === 404) return null; }
       catch (e) { console.warn('vozni red:', e.message); }
       await new Promise(res => setTimeout(res, 800 * (i + 1)));
     }
     return null;
   })();
-  city = await (await fetch('/city/city.json')).json();
+  city = await (await fetch(`${import.meta.env.BASE_URL}city/city.json`)).json();
   // binarni sloj s preverjeno velikostjo (strežnik za manjkajočo datoteko lahko vrne kar index.html)
   const bin = async (file, Type, bytes) => {
-    const r = await fetch(`/city/${file}`);
+    const r = await fetch(`${import.meta.env.BASE_URL}city/${file}`);
     if (!r.ok) throw new Error(`${file}: HTTP ${r.status}`);
     const buf = await r.arrayBuffer();
     if (buf.byteLength !== bytes) throw new Error(`${file}: ${buf.byteLength} B namesto ${bytes} B`);
